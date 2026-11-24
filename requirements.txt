@@ -5,3 +5,4 @@ chromadb
 langchain-chroma
 pydantic
 python-dotenv
+pytest
