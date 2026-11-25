@@ -1,7 +1,8 @@
+from typing import Literal #import para que la llm pueda inferir el tipo de dato de la variable producto en la función consulta_documentacion
 from langchain_core.tools import tool
 import json
 import pathlib
-
+from src.ingest import get_vectorstore
 
 DB_DIR = pathlib.Path(__file__).resolve().parents[2] / "data" / "db"
 
@@ -57,6 +58,42 @@ def consultar_siniestro(numero_siniestro: str) -> dict:
         return {"success": False, "message": "Siniestro no encontrado"}
 
     return {"success": True, "data": siniestro}
+
+
+# Tool para consultar documentación oficial de Seguros Horizonte (condiciones generales y FAQs) del paso 4. Usa RAG (retrieval-augmented generation) con Chroma y embeddings de Gemini.
+@tool
+def consulta_documentacion(query: str, producto: str | None = None) -> list[dict]:
+
+    """Busca en la documentación oficial de Seguros Horizonte (condiciones generales y FAQs).
+
+    Úsala para dudas sobre coberturas, exclusiones, carencias, franquicias, plazos o trámites.
+    NO la uses para consultar datos de una póliza o de un siniestro concretos
+    (para eso usa consultar_poliza o consultar_siniestro).
+
+    Args:
+        query: Términos clave con lo esencial de la duda (ej. "rotura de lunas",
+            "cirugía estética", "daños por agua"), no la frase literal del cliente.
+        producto: Opcional. Limita la búsqueda a "auto", "hogar" o "salud".
+            Si se omite (None), busca en toda la documentación (incluidas FAQs).
+    """
+    vectorstore = get_vectorstore()
+    # filtro para limitar la búsqueda a un producto concreto, si se proporciona
+    filtro = {"producto": producto} if producto else None
+    # realiza la búsqueda de los 3 chunks más relevantes según el query y el filtro
+    vectores = vectorstore.similarity_search(query, k=3, filter=filtro)
+
+    resultados = []
+    for vector in vectores:
+        resultados.append({
+            "documento": vector.metadata.get("documento"),
+            "fuente": vector.metadata.get("fuente"),
+            "producto": vector.metadata.get("producto"),
+            "seccion": vector.metadata.get("seccion"),
+            "contenido": vector.page_content,
+        })
+
+    return resultados
+
 
 
 if __name__ == "__main__":

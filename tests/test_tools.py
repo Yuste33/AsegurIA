@@ -1,4 +1,8 @@
-from src.tools.tools import consultar_poliza, consultar_siniestro
+from src.tools.tools import (
+    consulta_documentacion,
+    consultar_poliza,
+    consultar_siniestro,
+)
 
 
 # ---------- Casos existentes ----------
@@ -53,3 +57,28 @@ def test_siniestro_vacio():
     assert resultado["success"] is False
     assert "data" not in resultado
     assert "message" in resultado
+
+
+# ---------- Paso 4: consulta_documentacion (RAG) ----------
+
+def test_consulta_documentacion_auto_lunas():
+    resultados = consulta_documentacion.invoke({"query": "rotura de lunas", "producto": "auto"})
+    assert len(resultados) > 0
+    assert all(r["producto"] == "auto" for r in resultados)
+    assert any("lunas" in r["seccion"].lower() for r in resultados)
+    assert resultados[0]["documento"]
+    assert resultados[0]["contenido"]
+
+
+def test_consulta_documentacion_salud_cirugia_estetica():
+    resultados = consulta_documentacion.invoke({"query": "cirugía estética", "producto": "salud"})
+    assert len(resultados) > 0
+    assert all(r["producto"] == "salud" for r in resultados)
+    assert any("exclusiones" in r["seccion"].lower() for r in resultados)
+
+
+def test_consulta_documentacion_sin_producto():
+    resultados = consulta_documentacion.invoke({"query": "cancelar póliza"})
+    assert len(resultados) > 0
+    assert resultados[0]["documento"]
+    assert resultados[0]["seccion"]
