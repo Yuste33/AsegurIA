@@ -41,42 +41,43 @@ completo):
 
 La arquitectura final a la que convergen todos los pasos es esta (no es
 necesario entenderla al completo desde el principio, se construye pieza a
-pieza):
+pieza). El router es un **agente ReAct** que decide qué tools usar y puede
+llamarlas en bucle; el resto del grafo es fijo:
 
 ```
-                         ┌───────────────────────┐
-                         │      Nodo: Router      │  (clasifica intención)
-                         └────────────┬───────────┘
-              ┌───────────────┬───────┴───────┬──────────────────┐
-              ▼               ▼               ▼                  ▼
-      ┌───────────────┐ ┌───────────────┐ ┌───────────────┐ ┌───────────────┐
-      │ RAG consulta   │ │ Consultar     │ │ Abrir         │ │ Fuera de      │
-      │ documentación  │ │ póliza/       │ │ siniestro     │ │ dominio       │
-      │                │ │ siniestro     │ │               │ │               │
-      └───────┬────────┘ └───────┬───────┘ └───────┬───────┘ └───────┬───────┘
-              │                  │                 │                 │
-              └─────────┬────────┴────────┬────────┘                 │
-                         ▼                 ▼                          │
-            ┌─────────────────────────────────────────┐               │
-            │ Nodo: Reglas de negocio / check importe  │               │
-            └───────────────────┬─────────────────────┘               │
-                                 ▼                                     │
-            ┌─────────────────────────────────────────┐               │
-            │ interrupt → Human-in-the-loop (si aplica)│               │
-            └───────────────────┬─────────────────────┘               │
-                                 │                                     │
-                                 └──────────────┬──────────────────────┘
-                                                ▼
-                                   ┌─────────────────────────┐
-                                   │ Nodo: Generar respuesta  │
-                                   └────────────┬─────────────┘
-                                                ▼
-                                      ┌───────────────────┐
-                                      │ Nodo: Guardrails   │
-                                      └─────────┬──────────┘
-                                                ▼
-                                        Respuesta final
+┌──────────────── Nodo: Router (agente ReAct) ────────────────┐
+│  ┌─────────────────┐  llamada   ┌────────────────────────┐  │
+│  │       LLM       │ ─────────▶ │ Tools                  │  │
+│  │ decide qué tool │            │ consulta_documentacion │  │
+│  │      usar       │ ◀───────── │ consultar_poliza       │  │
+│  └─────────────────┘ resultado  │ consultar_siniestro    │  │
+│                                 │ abrir_siniestro        │  │
+│                                 └────────────────────────┘  │
+└──────────────────────────────┬──────────────────────────────┘
+                               ▼
+                     ¿Dentro del dominio?
+                  no │                 │ sí
+                     │                 ▼
+                     │   ┌───────────────────────────┐  requires_human  ┌──────────────────────┐
+                     │   │ Nodo: Reglas de negocio   │ ───────────────▶ │ interrupt →          │
+                     │   │ (importe > 3.000 €, queja)│                  │ intervención humana  │
+                     │   └─────────────┬─────────────┘                  └──────────┬───────────┘
+                     │                 │ sin humano                                │
+                     ▼                 ▼                                           │
+                   ┌────────────────────────────┐ ◀────────────────────────────────┘
+                   │  Nodo: Generar respuesta   │
+                   └──────────────┬─────────────┘
+                                  ▼
+                   ┌────────────────────────────┐
+                   │  Nodo: Guardrails          │
+                   └──────────────┬─────────────┘
+                                  ▼
+                           Respuesta final
 ```
+
+El bucle LLM ↔ tools vive dentro del router; fuera de él, el recorrido lo
+deciden dos condiciones: si la consulta es del dominio y si requiere
+intervención humana.
 
 ---
 
@@ -223,85 +224,133 @@ a reiniciar el proceso (persistencia en disco).
 
 ---
 
-## Paso 4 — Tool de RAG y nodo que responde citando la fuente
+## Paso 4 — Tool de RAG sobre la documentación
 
-**Objetivo**: integrar la recuperación RAG en el grafo y generar una
-respuesta que cite el documento/sección de origen.
+**Objetivo**: poder buscar en la documentación del seguro desde el agente,
+devolviendo fragmentos con su origen para que la respuesta final pueda
+citarlo.
+
+La búsqueda es una **tool del agente**, no un nodo del grafo. La respuesta y
+la cita de la fuente las redacta más adelante el nodo de respuesta (Paso 8).
 
 Tool a implementar:
 
 | Tool | Firma | Descripción |
 |---|---|---|
-| `buscar_en_documentacion` | `(query: str, producto: str) -> list[str]` | Retriever RAG sobre ChromaDB, filtrado por producto |
+| `consulta_documentacion` | `(query: str, producto: str \| None = None) -> list` | Retriever RAG sobre ChromaDB, filtrado por producto |
 
 Qué construir:
-- `src/nodes/rag.py`: nodo que, dado el mensaje del usuario, llama a
-  `buscar_en_documentacion`, guarda los fragmentos en `retrieved_docs` y usa
-  el LLM para generar una respuesta que cite explícitamente el documento y
-  la sección (ej. *"Según las Condiciones Generales de Auto, Art. 3 —
-  Exclusiones..."*).
-- Conectar este nodo como único paso del grafo del Paso 1 (sustituyendo el
-  nodo "echo").
+- La tool en `src/tools/tools.py` como tool de LangChain (por ejemplo, con
+  `@tool`). Su descripción debe indicar al LLM cuándo usarla (dudas sobre
+  coberturas, exclusiones, carencias, franquicias, plazos o trámites) y
+  cuándo no (datos de una póliza o un siniestro concretos).
+- El LLM redacta la consulta con lo esencial de la duda, no con la frase
+  literal del cliente. Así mejora la recuperación: con *"¿Mi seguro de auto
+  cubre lunas?"*, la búsqueda literal no encuentra la cláusula de lunas.
+- `producto` se limita a `auto`, `hogar` o `salud` y es opcional. Sin
+  producto se busca en toda la documentación; con producto, solo en sus
+  fragmentos.
+- Cada fragmento devuelto incluye su origen (documento y sección, a partir de
+  los metadatos de ChromaDB del Paso 3).
 
-**Criterio de aceptación**: las historias de usuario 1 y 5 de la tabla
-inicial funcionan de extremo a extremo (incluyendo la detección de la
-exclusión de cirugía estética en salud) y la respuesta siempre incluye una
-referencia a la fuente.
+**Criterio de aceptación**: con las historias de usuario 1 y 5, el agente
+llama a la tool con una consulta y un producto adecuados, y entre los
+fragmentos recuperados están la cláusula de rotura de lunas (auto) y la
+exclusión de cirugía estética (salud), con su documento y sección.
 
 ---
 
-## Paso 5 — Router de intención
+## Paso 5 — Router (agente ReAct)
 
-**Objetivo**: que el grafo decida automáticamente a qué rama dirigir cada
-mensaje del usuario, en vez de tener un único camino fijo.
+**Objetivo**: que un agente decida qué tools necesita cada consulta y las
+ejecute, y que el grafo sepa si la consulta es del dominio del seguro.
+
+El router es un **agente ReAct** (por ejemplo, con `create_agent` de
+LangChain) que puede llamar a las tools en bucle. Las antiguas ramas del
+grafo (RAG, consulta de póliza o siniestro, apertura de siniestro) pasan a
+ser tools del agente: ya no hay nodos que las envuelvan.
 
 Qué construir:
-- `src/nodes/router.py`: nodo que clasifica la intención del usuario en uno
-  de los valores de `intent` definidos en el estado (`consulta_cobertura`,
-  `consulta_poliza`, `consulta_siniestro`, `abrir_siniestro`,
-  `fuera_dominio`), usando salida estructurada del LLM (function calling /
-  structured output).
-- Aristas condicionales en `src/graph.py` que, según `intent`, dirijan el
-  flujo al nodo RAG (Paso 4), a los nodos de consulta de póliza/siniestro
-  (Paso 2) o a una rama "fuera de dominio" que responde que no puede ayudar
-  sin inventar nada.
-- Nodos que envuelvan las tools `consultar_poliza` / `consultar_siniestro`
-  del Paso 2 para poder colgarlos del router.
+- **Tools del agente**: `consulta_documentacion` (Paso 4),
+  `consultar_poliza` y `consultar_siniestro` (Paso 2) y, desde el Paso 6,
+  `abrir_siniestro`.
+- **System prompt** con reglas contra las alucinaciones: no inventar datos,
+  pedir al cliente los que falten y no ocultar los errores de las tools.
+- **Salida estructurada** con dos campos: `intent` (dentro o fuera del
+  dominio, según el tema del mensaje) y `product_type` (`auto`, `hogar`,
+  `salud` o vacío).
+- **Casos límite de la clasificación**: un mensaje que mezcla seguros con
+  otro tema, un saludo o una consulta a la que le falta un dato cuentan como
+  dentro del dominio.
+- **Red de seguridad en código**: si el agente ha ejecutado alguna tool, la
+  consulta es siempre dentro del dominio. Así un siniestro de importe alto
+  nunca se salta las reglas de negocio aunque el LLM se equivoque al
+  clasificar.
+- **Salida del nodo**: `intent`, `product_type` y un campo propio con los
+  resultados de las tools (nombre de la tool → su salida). Ese campo no
+  tiene reducer y se sustituye en cada turno, para que no queden datos de
+  turnos anteriores. Los resultados se copian tal cual, sin pasar por el LLM.
+- **El router no escribe al cliente**: no añade mensajes al historial. El
+  historial (`messages`) solo guarda mensajes del cliente y del asistente,
+  con el reducer `add_messages`.
+- **Grafo**: una arista condicional según `intent`. Dentro del dominio va al
+  nodo de reglas de negocio; fuera, directo al nodo de respuesta.
 
-**Criterio de aceptación**: las historias de usuario 2 y 6 funcionan; además,
-probando varias frases de entrada comprobáis que cada una activa la rama
-correcta (podéis loguear el `intent` detectado para verificarlo).
+**Criterio de aceptación**: con la historia 2, el estado contiene los datos
+reales de la póliza P-10023 devueltos por la tool; con la 6, la consulta
+queda fuera del dominio y no se ejecuta ninguna tool. Una batería de frases
+de prueba (mensajes mixtos, saludos y consultas incompletas) obtiene la
+clasificación esperada, registrada en los logs.
 
 ---
 
-## Paso 6 — Flujo de apertura de siniestro con validación
+## Paso 6 — Apertura de siniestro
 
 **Objetivo**: permitir abrir un siniestro nuevo, pidiendo los datos que
 falten en vez de asumirlos.
 
+No hay nodo propio: `abrir_siniestro` es una **tool del agente**, y la
+decisión de qué dato falta la toma el **código**, no el LLM.
+
 Tool a implementar:
 
 | Tool | Firma | Descripción |
 |---|---|---|
-| `abrir_siniestro` | `(numero_poliza: str, descripcion: str, fecha: str, importe_estimado: float) -> dict` | Valida y simula la creación de un siniestro nuevo |
+| `abrir_siniestro` | `(numero_poliza: str, descripcion: str, fecha: str, importe_estimado: float) -> dict` | Valida y prepara un siniestro nuevo |
 
-Reglas de validación sugeridas:
-- La póliza debe existir y estar vigente (reutilizar `consultar_poliza`).
-- La fecha del siniestro no puede ser futura.
-- Si falta algún dato obligatorio, el nodo correspondiente debe pedirlo al
-  usuario explícitamente, sin inventarlo ni asumir un valor por defecto.
+Recogida de datos:
+- El agente llama a la tool en cuanto el cliente quiere declarar un daño, pasando solo los datos que el cliente
+  ha dado y sin inventar los demás.
+- La tool devuelve la lista de datos que faltan, y el nodo de respuesta
+  pregunta exactamente por ellos (historia 7).
+- Cada mensaje del cliente es un turno nuevo del grafo, así que no hace
+  falta ningún bucle. El agente recibe el historial completo para recordar
+  lo que ya se aportó.
+- El *system prompt* recoge esta excepción a su regla general de "pedir antes
+  los datos que falten", para que no contradiga la descripción de la tool.
 
-Qué construir:
-- Un nodo (o subflujo) para la rama `abrir_siniestro` que recoja los datos
-  necesarios a lo largo de la conversación, los valide y solo llame a la
-  tool cuando estén completos y sean coherentes.
-- Conectar esta rama al router del Paso 5.
+Validaciones (en código):
+1. Si falta algún dato, devuelve un error con la lista de los que faltan y no
+   valida nada más.
+2. La póliza debe existir y estar vigente. La búsqueda se comparte con
+   `consultar_poliza` mediante una función auxiliar interna.
+3. La fecha (la de cuando ocurrió el siniestro, en formato AAAA-MM-DD) debe
+   ser válida y no futura.
+4. El importe estimado, en euros, debe ser mayor que cero.
+5. Los errores de los puntos 2 a 4 se acumulan y se devuelven juntos, para
+   que el cliente los corrija de una vez.
 
-**Criterio de aceptación**: la historia de usuario 3 funciona (incluyendo que
-el flujo de RAG puede derivar hacia la apertura de siniestro guiada), y la
-historia 7 funciona: si falta un dato, el agente vuelve a preguntar
-específicamente por ese dato en el siguiente turno, en vez de registrar el
-siniestro con huecos o valores inventados.
+**La tool no registra el siniestro.** Si todo es válido, devuelve un borrador
+pendiente de revisión, con el producto de la póliza, que queda en el estado
+(por ejemplo, en `claim_data`). El registro definitivo se hace tras el nodo
+de reglas de negocio y, si corresponde, la intervención humana del Paso 7.
+Así un siniestro de 8.000 € nunca se confirma solo (historia 4).
+
+**Criterio de aceptación**: la historia 3 funciona (el agente consulta la
+documentación sobre daños por agua y empieza a recoger los datos) y la
+historia 7 también: si falta un dato, el agente pregunta por él en el
+siguiente turno, en vez de abrir el siniestro con huecos o valores
+inventados.
 
 ---
 

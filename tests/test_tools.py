@@ -53,6 +53,3 @@ def test_siniestro_vacio():
     assert resultado["success"] is False
     assert "data" not in resultado
     assert "message" in resultado
-
-    assert "data" not in resultado
-    assert "message" in resultado
