@@ -108,7 +108,7 @@ def get_embeddings() -> GoogleGenerativeAIEmbeddings:
     # Si no está en el .env, lanzamos un error para que el usuario lo sepa
     if not api_key:
         raise RuntimeError("Falta GEMINI_API_KEY en el fichero .env")
-    return GoogleGenerativeAIEmbeddings(model=EMBEDDING_MODEL, google_api_key=api_key)
+    return GoogleGenerativeAIEmbeddings(model=EMBEDDING_MODEL, GOOGLE_API_KEY=api_key)
 
 
 def get_vectorstore() -> Chroma:

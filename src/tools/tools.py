@@ -2,7 +2,7 @@ from typing import Literal #import para que la llm pueda inferir el tipo de dato
 from langchain_core.tools import tool
 import json
 import pathlib
-from src.ingest import get_vectorstore
+from ingest import get_vectorstore
 
 DB_DIR = pathlib.Path(__file__).resolve().parents[2] / "data" / "db"
 
@@ -62,7 +62,9 @@ def consultar_siniestro(numero_siniestro: str) -> dict:
 
 # Tool para consultar documentación oficial de Seguros Horizonte (condiciones generales y FAQs) del paso 4. Usa RAG (retrieval-augmented generation) con Chroma y embeddings de Gemini.
 @tool
-def consulta_documentacion(query: str, producto: str | None = None) -> list[dict]:
+def consulta_documentacion(
+    query: str, producto: Literal["auto", "hogar", "salud"] | None = None
+) -> list[dict]:
 
     """Busca en la documentación oficial de Seguros Horizonte (condiciones generales y FAQs).
 

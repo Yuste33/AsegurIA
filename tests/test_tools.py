@@ -1,4 +1,4 @@
-from src.tools.tools import (
+from tools.tools import (
     consulta_documentacion,
     consultar_poliza,
     consultar_siniestro,
