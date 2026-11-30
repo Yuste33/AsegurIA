@@ -2,7 +2,8 @@ from typing import Literal #import para que la llm pueda inferir el tipo de dato
 from langchain_core.tools import tool
 import json
 import pathlib
-from ingest import get_vectorstore
+from src.ingest import get_vectorstore
+from datetime import date, datetime
 
 DB_DIR = pathlib.Path(__file__).resolve().parents[2] / "data" / "db"
 
@@ -20,20 +21,19 @@ def _buscar(registros: list[dict], campo: str, valor: str) -> dict | None:
             return registro
     return None
 
+def _buscar_poliza(numero_poliza: str) -> dict | None:
+    polizas = _cargar_json("polizas_clientes.json")
+    return _buscar(polizas, "numero_poliza", numero_poliza.strip().upper())
+
 @tool
 def consultar_poliza(numero_poliza: str) -> dict:
     """Consulta la información de una póliza por su número."""
 
-    # Para que si el usuario mete espacios o minúsculas, no falle la búsqueda:
-    numero_poliza = numero_poliza.strip().upper()
-
     # si viene vacío → respuesta controlada de error
-    if not numero_poliza:
+    if not numero_poliza or not numero_poliza.strip():
         return {"success": False, "message": "Número de póliza no proporcionado"}
 
-    # cargar polizas_clientes.json y buscar por "numero_poliza"
-    polizas = _cargar_json("polizas_clientes.json")
-    poliza = _buscar(polizas, "numero_poliza", numero_poliza)
+    poliza = _buscar_poliza(numero_poliza)
 
     # si no está → respuesta controlada "no encontrada"
     if not poliza:
@@ -95,6 +95,86 @@ def consulta_documentacion(
         })
 
     return resultados
+
+# Tool para abrir un siniestro y que pida al usuario los datos que falten
+
+@tool
+def abrir_siniestro(
+    numero_poliza: str | None = None,
+    descripcion: str | None = None,
+    fecha: str | None = None,
+    importe_estimado: float | None = None,
+) -> dict:
+    """Valida y prepara un borrador de siniestro nuevo (no lo registra definitivamente).
+
+    Llama a esta tool en cuanto el cliente quiera abrir o declarar un siniestro,
+    pasando únicamente los datos que el cliente ya haya proporcionado (sin inventar
+    ninguno y dejando en None los que falten). Llámala una sola vez por turno; si
+    devuelve missing_fields, no vuelvas a llamarla (el nodo de respuesta pedirá los
+    datos faltantes al cliente en el siguiente turno).
+
+    Args:
+        numero_poliza: Número de póliza del cliente (ej. "P-10023").
+        descripcion: Descripción breve de lo ocurrido.
+        fecha: Fecha exacta del siniestro en formato AAAA-MM-DD (no futura).
+            Solo rellénala si el cliente dio una fecha concreta; NUNCA asumas
+            "hoy" ni inventes una fecha si no la dijo (déjala en None).
+        importe_estimado: Importe estimado del daño en euros (mayor que 0).
+    """
+    faltan: list[str] = []
+    if not numero_poliza or not numero_poliza.strip():
+        faltan.append("numero_poliza")
+    if not descripcion or not descripcion.strip():
+        faltan.append("descripcion")
+    if not fecha or not fecha.strip():
+        faltan.append("fecha")
+    if importe_estimado is None:
+        faltan.append("importe_estimado")
+
+    if faltan:
+        return {
+            "success": False,
+            "missing_fields": faltan,
+            "message": f"Faltan datos obligatorios: {', '.join(faltan)}",
+        }
+
+    errores: list[str] = []
+
+    poliza = _buscar_poliza(numero_poliza)
+    if not poliza:
+        errores.append("Póliza no encontrada")
+    elif poliza.get("estado") != "vigente":
+        errores.append("La póliza no está vigente")
+
+    try:
+        fecha_dt = datetime.strptime(fecha.strip(), "%Y-%m-%d").date()
+        if fecha_dt > date.today():
+            errores.append("La fecha del siniestro no puede ser futura")
+    except ValueError:
+        errores.append("La fecha debe tener formato AAAA-MM-DD")
+
+    if importe_estimado <= 0:
+        errores.append("El importe estimado debe ser mayor que 0")
+
+    if errores:
+        return {
+            "success": False,
+            "errors": errores,
+            "message": "; ".join(errores),
+        }
+
+    return {
+        "success": True,
+        "status": "pendiente_revision",
+        "data": {
+            "numero_poliza": poliza["numero_poliza"],
+            "producto": poliza["producto"],
+            "descripcion": descripcion.strip(),
+            "fecha": fecha.strip(),
+            "importe_estimado": float(importe_estimado),
+        },
+    }
+    
 
 
 

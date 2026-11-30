@@ -1,4 +1,5 @@
 from tools.tools import (
+    abrir_siniestro,
     consulta_documentacion,
     consultar_poliza,
     consultar_siniestro,
@@ -82,3 +83,51 @@ def test_consulta_documentacion_sin_producto():
     assert len(resultados) > 0
     assert resultados[0]["documento"]
     assert resultados[0]["seccion"]
+
+
+# ----------- abrir_siniestro ----------
+
+def test_abrir_siniestro_faltan_datos():
+    resultado = abrir_siniestro.invoke({"descripcion": "Rotura de tubería"})
+    assert resultado["success"] is False
+    assert set(resultado["missing_fields"]) == {
+        "numero_poliza",
+        "fecha",
+        "importe_estimado",
+    }
+
+
+def test_abrir_siniestro_valido():
+    resultado = abrir_siniestro.invoke({
+        "numero_poliza": "p-10087",
+        "descripcion": "Rotura de tubería en la cocina",
+        "fecha": "2026-01-15",
+        "importe_estimado": 450.0,
+    })
+    assert resultado["success"] is True
+    assert resultado["status"] == "pendiente_revision"
+    assert resultado["data"]["numero_poliza"] == "P-10087"
+    assert resultado["data"]["producto"] == "hogar"
+    assert resultado["data"]["importe_estimado"] == 450.0
+
+
+def test_abrir_siniestro_poliza_vencida():
+    resultado = abrir_siniestro.invoke({
+        "numero_poliza": "P-10201",
+        "descripcion": "Golpe aparcando",
+        "fecha": "2026-01-10",
+        "importe_estimado": 300.0,
+    })
+    assert resultado["success"] is False
+    assert any("vigente" in e.lower() for e in resultado["errors"])
+
+
+def test_abrir_siniestro_acumula_errores():
+    resultado = abrir_siniestro.invoke({
+        "numero_poliza": "P-99999",
+        "descripcion": "Daños varios",
+        "fecha": "2099-01-01",
+        "importe_estimado": -50.0,
+    })
+    assert resultado["success"] is False
+    assert len(resultado["errors"]) == 3

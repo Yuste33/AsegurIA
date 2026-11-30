@@ -15,7 +15,7 @@ from langchain_core.messages import ToolMessage
 
 from llm import get_llm
 from state import AgentState
-from tools.tools import consulta_documentacion, consultar_poliza, consultar_siniestro
+from tools.tools import consulta_documentacion, consultar_poliza, consultar_siniestro, abrir_siniestro
 
 logger = logging.getLogger(__name__)
 
@@ -34,17 +34,22 @@ SYSTEM_PROMPT = """Eres el router de AsegurIA (Seguros Horizonte).
 
 1. Primero ejecuta las tools necesarias si la consulta lo requiere:
    - consultar_poliza / consultar_siniestro: si el cliente da un número de póliza o siniestro.
-   - consulta_documentacion: dudas sobre coberturas, exclusiones, carencias, franquicias o trámites (usa términos clave en query).
+   - consulta_documentacion: dudas sobre coberturas, exclusiones, carencias, franquicias, plazos o qué hacer ante un daño/trámite (usa términos clave en query).
+   - abrir_siniestro: si el cliente quiere abrir un siniestro o declara que ha sufrido un daño/incidente (p. ej. "se me ha roto una tubería en casa"). Si además pregunta qué hacer o si está cubierto, llama también a consulta_documentacion.
 2. Después devuelve la clasificación (intent y product_type).
 
 Reglas:
-- No inventes datos ni llames a una tool si falta un dato obligatorio (como el número de póliza).
+- No inventes datos ni llames a consultar_poliza / consultar_siniestro si falta un dato obligatorio (como el número de póliza o siniestro).
 - No ocultes errores devueltos por las tools.
 - Si es fuera_dominio, no ejecutes ninguna tool.
 - Saludos, mensajes mixtos y consultas incompletas son siempre dentro_dominio.
+
+Excepción para abrir_siniestro:
+- A diferencia de las demás tools, SÍ debes llamar a abrir_siniestro en cuanto el cliente quiera abrir o declarar un siniestro, aunque falten datos.
+- Pasa únicamente los datos que el cliente ya haya dado explícitamente en el historial (sin inventar ni asumir ninguno —en particular, NUNCA pongas la fecha de hoy ni "hoy" si el cliente no dio una fecha concreta—, dejando en None los que falten). Llámala una sola vez por turno; si devuelve missing_fields, no la vuelvas a llamar.
 """
 
-TOOLS = [consulta_documentacion, consultar_poliza, consultar_siniestro]
+TOOLS = [consulta_documentacion, consultar_poliza, consultar_siniestro, abrir_siniestro]
 NOMBRES_TOOLS = {t.name for t in TOOLS}
 
 agente = create_agent(
@@ -70,8 +75,37 @@ def router(state: AgentState) -> dict:
     intent = "dentro_dominio" if tool_results else clasif.intent
     product_type = None if (intent == "fuera_dominio" or clasif.product_type == "ninguno") else clasif.product_type
 
-    logger.info("Router -> intent=%s | product_type=%s | tools=%s", intent, product_type, list(tool_results))
-    return {"intent": intent, "product_type": product_type, "tool_results": tool_results}
+    claim_data = None
+    missing_fields = None
+    error = None
+
+    res_siniestro = tool_results.get("abrir_siniestro")
+    if isinstance(res_siniestro, dict):
+        if res_siniestro.get("success"):
+            claim_data = res_siniestro.get("data")
+            if not product_type and isinstance(claim_data, dict):
+                product_type = claim_data.get("producto")
+        elif res_siniestro.get("missing_fields"):
+            missing_fields = res_siniestro["missing_fields"]
+        elif res_siniestro.get("errors"):
+            error = res_siniestro.get("message")
+
+    logger.info(
+        "Router -> intent=%s | product_type=%s | tools=%s | missing=%s | claim=%s",
+        intent,
+        product_type,
+        list(tool_results),
+        missing_fields,
+        bool(claim_data),
+    )
+    return {
+        "intent": intent,
+        "product_type": product_type,
+        "tool_results": tool_results,
+        "claim_data": claim_data,
+        "missing_fields": missing_fields,
+        "error": error,
+    }
 
 
 if __name__ == "__main__":
