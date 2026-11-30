@@ -2,7 +2,7 @@ from typing import Literal #import para que la llm pueda inferir el tipo de dato
 from langchain_core.tools import tool
 import json
 import pathlib
-from src.ingest import get_vectorstore
+from ingest import get_vectorstore
 from datetime import date, datetime
 
 DB_DIR = pathlib.Path(__file__).resolve().parents[2] / "data" / "db"
