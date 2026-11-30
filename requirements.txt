@@ -1,13 +1,13 @@
 langgraph
+langgraph-checkpoint-sqlite
 langchain
 langchain-core
+langchain-community
 chromadb
 langchain-chroma
 pydantic
 python-dotenv
 pytest
-llama-index
 google-genai
 langchain-google-genai
 langchain-text-splitters
-langchain-community

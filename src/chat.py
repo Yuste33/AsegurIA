@@ -1,8 +1,3 @@
-"""Chatbot interactivo por consola para probar AsegurIA.
-
-Uso:
-    .venv\\Scripts\\python.exe src\\chat.py
-"""
 import logging
 import pathlib
 import sys
@@ -18,10 +13,12 @@ from graph import graph
 
 def main() -> None:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
-    config = {"configurable": {"thread_id": "chat-consola-1"}}
+    thread_id = sys.argv[1] if len(sys.argv) > 1 else "chat-consola-1"
+    config = {"configurable": {"thread_id": thread_id}}
 
     print("==============================================")
     print("  AsegurIA — Asistente de Seguros Horizonte")
+    print(f"  Sesión persistente (thread_id): {thread_id}")
     print("  Escribe 'salir' para terminar.")
     print("==============================================\n")
 
