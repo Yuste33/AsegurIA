@@ -1,0 +1,127 @@
+# AsegurIA — Asistente Conversacional para Seguros Horizonte
+
+**AsegurIA** es un agente conversacional desarrollado con **LangGraph**, **LangChain**, **ChromaDB** y **Google Gemini** para la aseguradora ficticia *Seguros Horizonte*. Resuelve dudas sobre coberturas y exclusiones mediante RAG, consulta pólizas y siniestros reales, guía la apertura de nuevos siniestros, aplica reglas de negocio con *human-in-the-loop* (`interrupt`) y mantiene memoria persistente entre turnos con SQLite.
+
+---
+
+## Arquitectura del grafo
+
+```mermaid
+flowchart LR
+    START((START)) --> router["router (Agente ReAct + Tools)"]
+    router -->|dentro_dominio| reglas["reglas_negocio"]
+    router -->|fuera_dominio| respuesta["respuesta"]
+    reglas -->|requires_human = True| hitl["intervencion_humana (interrupt)"]
+    reglas -->|requires_human = False| respuesta
+    hitl --> respuesta
+    respuesta --> guardrails["guardrails_salida"]
+    guardrails --> END((END))
+```
+
+---
+
+## Estructura del proyecto
+
+```text
+.
+├── data/
+│   ├── db/                 # polizas_clientes.json y siniestros_historico.json
+│   └── docs/               # Condiciones generales (auto, hogar, salud) y FAQs
+├── chroma_db/              # Índice vectorial persistente de ChromaDB (generado)
+├── checkpoints.db          # Memoria conversacional persistente en SQLite (generado)
+├── src/
+│   ├── ingest.py           # Ingesta RAG en ChromaDB
+│   ├── llm.py              # Configuración del modelo de Gemini
+│   ├── state.py            # Esquema del estado del grafo (AgentState)
+│   ├── graph.py            # Definición y compilación del grafo LangGraph
+│   ├── chat.py             # Chatbot interactivo por consola
+│   ├── tools/
+│   │   └── tools.py        # consultar_poliza, consultar_siniestro, consulta_documentacion, abrir_siniestro
+│   └── nodes/
+│       ├── router.py       # Agente ReAct + clasificación estructurada
+│       ├── guardrails.py   # Reglas de negocio + intervención humana (interrupt)
+│       └── respuesta.py    # Generación de respuesta final + guardrails de salida
+├── tests/
+│   ├── test_tools.py       # Tests unitarios de las tools
+│   └── test_casos_uso.py   # Validación end-to-end de las 7 historias de usuario
+├── README.md              # Informe técnico (decisiones, alucinaciones y limitaciones)
+└── requirements.txt
+```
+
+---
+
+## Instalación y uso
+
+### 1. Requisitos previos
+- **Python 3.11+**
+- Clave de API de Google Gemini en un fichero `.env` en la raíz del proyecto:
+  ```env
+  GEMINI_API_KEY=tu_clave_aqui
+  ```
+
+### 2. Entorno e instalación
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+### 3. Ingesta de la documentación (RAG)
+```powershell
+.venv\Scripts\python.exe src\ingest.py
+```
+
+### 4. Ejecutar el chatbot interactivo
+```powershell
+# Sesión por defecto ("chat-consola-1")
+.venv\Scripts\python.exe src\chat.py
+
+# O indicando un identificador de sesión para retomar conversaciones
+.venv\Scripts\python.exe src\chat.py mi-sesion
+```
+
+### 5. Ejecutar los tests
+```powershell
+.venv\Scripts\python.exe -m pytest -v
+```
+
+---
+
+## Desarrollo paso a paso
+
+Durante el desarrollo he seguido los 10 pasos del caso de uso, resolviendo cada pieza de forma incremental:
+
+### Paso 1 — Estado inicial y grafo mínimo
+Creación del esquema de estado `AgentState` en `src/state.py` y un primer grafo mínimo compilable en `src/graph.py` para validar el flujo básico sin complicaciones.
+
+### Paso 2 — Tools de consulta de negocio (`consultar_poliza` y `consultar_siniestro`)
+Implementación de ambas tools en `src/tools/tools.py` apoyadas en **funciones auxiliares internas (*helpers*)** (`_cargar_json`, `_buscar` y `_buscar_poliza`) para evitar duplicar código. En lugar de lanzar excepciones cuando el usuario introduce un identificador vacío o inexistente, las tools devuelven **respuestas controladas** (`{"success": False, "message": ...}`).
+
+### Paso 3 — Ingesta RAG en ChromaDB
+Implementación de `src/ingest.py` con LangChain (`TextLoader` y `MarkdownHeaderTextSplitter`) para leer los 4 documentos Markdown del dominio, dividirlos por cabeceras (`#`, `##`, `###`) conservando título de documento, artículo y subsección, asignar los metadatos obligatorios (`producto` y `seccion`) y persistir los embeddings (`gemini-embedding-001`) en disco con `chromadb.PersistentClient` (`chroma_db/`).
+
+### Paso 4 — Tool de consulta de documentación (`consulta_documentacion`)
+Creación de la tool RAG en `src/tools/tools.py`, que realiza una **búsqueda semántica directa sobre ChromaDB** recuperando los **3 chunks más relevantes** (`k=3`), con filtro opcional por producto (`auto`, `hogar` o `salud`) y devolviendo cada fragmento con su documento y sección de origen. Su docstring indica al LLM cuándo usarla, cuándo no y cómo resumir la consulta.
+
+### Paso 5 — Nodo Router (agente ReAct)
+Creación de `src/nodes/router.py` con `create_agent` conectado al modelo de Gemini (`src/llm.py`), el `SYSTEM_PROMPT`, la lista de `TOOLS` y salida estructurada (`ToolStrategy(Clasificacion)`) para determinar si la consulta está `dentro_dominio` o `fuera_dominio` y a qué `product_type` pertenece (`auto`, `hogar`, `salud` o `ninguno`). Los resultados de las tools se copian directamente al estado (`tool_results`) sin pasar por el LLM, y si se ejecutó alguna tool se fuerza `dentro_dominio` como red de seguridad.
+
+### Paso 6 — Apertura de siniestro (`abrir_siniestro`)
+Implementación de la tool `abrir_siniestro` reutilizando `_buscar_poliza`. Recibe `numero_poliza`, `descripcion`, `fecha` (`AAAA-MM-DD`) e `importe_estimado` (todos opcionales para que el LLM nunca los invente). Las validaciones se hacen en código: primero comprueba si faltan datos (`missing_fields`); si están todos, valida póliza vigente, fecha válida no futura e importe mayor que 0 acumulando los errores. Si todo es correcto, genera un borrador en estado `pendiente_revision` (`claim_data`) sin confirmarlo definitivamente hasta pasar las reglas de negocio.
+
+### Paso 7 — Reglas de negocio y Human-in-the-loop
+Implementación en `src/nodes/guardrails.py` de dos nodos:
+- **`reglas_negocio`**: evalúa si el caso requiere revisión humana cuando se cumple alguna de las 3 reglas: **importe estimado superior a 3.000 €**, **queja formal o petición de hablar con una persona** (mediante los helpers `_es_queja_o_peticion_humano` y `_extraer_texto_ultimo_mensaje`), o **consulta RAG sin resultados**.
+- **`intervencion_humana`**: pausa la ejecución del grafo con `interrupt(...)` de LangGraph mostrando el contexto al agente humano, y reanuda el flujo cuando recibe su decisión (`Command(resume=...)`).
+
+### Paso 8 — Respuesta final, guardrails de salida y chatbot
+Implementación en `src/nodes/respuesta.py` de dos nodos finales:
+- **`respuesta`**: unifica todo el contexto acumulado del turno (`tool_results`, `claim_data`, `missing_fields`, `error`, `human_decision`) para redactar una respuesta coherente al cliente citando las fuentes cuando se usó RAG (o devolviendo un mensaje fijo controlado en `fuera_dominio` sin llamar al LLM).
+- **`guardrails_salida`**: revisa la respuesta generada antes de entregarla para garantizar el mensaje controlado fuera de dominio, añadir la cita de fuente si el LLM la omitiera tras un RAG y bloquear referencias `P-xxxx`/`S-xxxx` no verificadas.
+
+Además, se creó `src/chat.py`, un bucle interactivo por consola que permite conversar con AsegurIA de forma continua, manteniendo la sesión y gestionando las pausas de revisión humana (`interrupt` / `Command(resume=...)`) hasta que el usuario escribe `salir`.
+
+### Paso 9 — Memoria conversacional persistente
+Integración de `SqliteSaver` (`langgraph-checkpoint-sqlite`) en `src/graph.py` guardando los checkpoints en `checkpoints.db` por `thread_id`. Así el agente recuerda turnos anteriores (incluso tras reiniciar el proceso) y permite completar una apertura de siniestro repartida en varios mensajes sin volver a pedir datos ya aportados.
+
+### Paso 10 — Validación end-to-end
+Creación de `tests/test_casos_uso.py` con pruebas automatizadas para las **7 historias de usuario** completas, junto con `tests/test_tools.py` para las pruebas unitarias de las tools y el informe técnico en `INFORME.md`.
