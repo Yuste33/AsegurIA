@@ -22,3 +22,4 @@ class AgentState(TypedDict):
     requires_human: bool
     error: Optional[str]
     missing_fields: Optional[List[str]]
+    human_decision:Optional[object]

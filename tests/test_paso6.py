@@ -12,9 +12,10 @@ from src.graph import graph
 
 
 def test_historia_3_tuberia_rag_y_apertura():
-    res = graph.invoke({
-        "messages": [{"role": "user", "content": "Se me ha roto una tubería en casa, ¿qué hago?"}]
-    })
+    res = graph.invoke(
+        {"messages": [{"role": "user", "content": "Se me ha roto una tubería en casa, ¿qué hago?"}]},
+        config={"configurable": {"thread_id": "test-h3"}},
+    )
 
     assert res["intent"] == "dentro_dominio"
     assert "consulta_documentacion" in res["tool_results"]
@@ -35,7 +36,10 @@ def test_historia_7_datos_insuficientes_y_completado_en_siguiente_turno():
             ),
         }
     ]
-    res_t1 = graph.invoke({"messages": mensajes_t1})
+    res_t1 = graph.invoke(
+        {"messages": mensajes_t1},
+        config={"configurable": {"thread_id": "test-h7-t1"}},
+    )
 
     assert res_t1["intent"] == "dentro_dominio"
     assert res_t1["claim_data"] is None
@@ -52,7 +56,10 @@ def test_historia_7_datos_insuficientes_y_completado_en_siguiente_turno():
             "content": "El importe estimado es de 450 euros.",
         },
     ]
-    res_t2 = graph.invoke({"messages": mensajes_t2})
+    res_t2 = graph.invoke(
+        {"messages": mensajes_t2},
+        config={"configurable": {"thread_id": "test-h7-t2"}},
+    )
 
     assert res_t2["intent"] == "dentro_dominio"
     assert res_t2["missing_fields"] is None
