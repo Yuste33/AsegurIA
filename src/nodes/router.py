@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import pathlib
@@ -12,10 +13,10 @@ from pydantic import BaseModel, Field
 from langchain.agents import create_agent
 from langchain.agents.structured_output import ToolStrategy
 from langchain_core.messages import ToolMessage
+from langchain_mcp_adapters.client import MultiServerMCPClient
 
 from llm import get_llm
 from state import AgentState
-from tools.tools import consulta_documentacion, consultar_poliza, consultar_siniestro, abrir_siniestro
 
 logger = logging.getLogger(__name__)
 
@@ -49,28 +50,89 @@ Excepción para abrir_siniestro:
 - Pasa únicamente los datos que el cliente ya haya dado explícitamente en el historial (sin inventar ni asumir ninguno —en particular, NUNCA pongas la fecha de hoy ni "hoy" si el cliente no dio una fecha concreta—, dejando en None los que falten). Llámala una sola vez por turno; si devuelve missing_fields, no la vuelvas a llamar.
 """
 
-TOOLS = [consulta_documentacion, consultar_poliza, consultar_siniestro, abrir_siniestro]
-NOMBRES_TOOLS = {t.name for t in TOOLS}
+# Las tools viven en el servidor MCP (src/tools/tools.py), lanzado automáticamente por stdio.
+TOOLS_SCRIPT = str(pathlib.Path(__file__).resolve().parents[1] / "tools" / "tools.py")
+NOMBRES_TOOLS = {"consulta_documentacion", "consultar_poliza", "consultar_siniestro", "abrir_siniestro"}
 
-agente = create_agent(
-    model=get_llm(),
-    tools=TOOLS,
-    system_prompt=SYSTEM_PROMPT,
-    response_format=ToolStrategy(Clasificacion),
+_cliente_mcp = MultiServerMCPClient(
+    {
+        "asegurIA": {
+            "transport": "stdio",
+            "command": sys.executable,
+            "args": [TOOLS_SCRIPT],
+        }
+    }
 )
+_tools_mcp = None
+
+
+async def _get_tools_mcp():
+    """Obtiene y cachea la definición de las tools desde el servidor MCP por stdio."""
+    global _tools_mcp
+    if _tools_mcp is None:
+        try:
+            _tools_mcp = await _cliente_mcp.get_tools()
+        except Exception as exc:
+            raise RuntimeError(
+                f"No se pudo iniciar o conectar con el servidor MCP por stdio ({TOOLS_SCRIPT})."
+            ) from exc
+    return _tools_mcp
+
+
+def _extraer_resultado_tool(msg: ToolMessage):
+    """Extrae el dict/list devuelto por una tool (MCP con bloques/artifact o JSON plano)."""
+    artifact = getattr(msg, "artifact", None)
+    if isinstance(artifact, dict) and "structured_content" in artifact:
+        sc = artifact["structured_content"]
+        # FastMCP envuelve retornos no-dict (p. ej. list[dict]) en {"result": ...}
+        if isinstance(sc, dict) and list(sc.keys()) == ["result"]:
+            return sc["result"]
+        return sc
+
+    contenido = msg.content
+    if isinstance(contenido, list):
+        textos = [
+            b["text"]
+            for b in contenido
+            if isinstance(b, dict) and b.get("type") == "text" and "text" in b
+        ]
+        if not textos:
+            return []
+        contenido = "\n".join(textos)
+
+    if isinstance(contenido, str):
+        try:
+            return json.loads(contenido)
+        except json.JSONDecodeError:
+            return contenido
+
+    return contenido
+
+
+async def _invocar(messages):
+    tools = await _get_tools_mcp()
+    # Se instancia el agente por turno para que el cliente async del LLM use siempre
+    # el event loop actual de asyncio.run(), y checkpointer=False para no heredar
+    # el SqliteSaver síncrono del grafo principal.
+    agente = create_agent(
+        model=get_llm(),
+        tools=tools,
+        system_prompt=SYSTEM_PROMPT,
+        response_format=ToolStrategy(Clasificacion),
+        checkpointer=False,
+    )
+    return await agente.ainvoke({"messages": messages})
 
 
 def router(state: AgentState) -> dict:
-    resultado = agente.invoke({"messages": state["messages"]})
+    # Nodo síncrono (el grafo usa SqliteSaver síncrono); las tools MCP son async.
+    resultado = asyncio.run(_invocar(state["messages"]))
     clasif: Clasificacion = resultado["structured_response"]
 
     tool_results = {}
     for msg in resultado["messages"]:
         if isinstance(msg, ToolMessage) and msg.name in NOMBRES_TOOLS:
-            try:
-                tool_results[msg.name] = json.loads(msg.content)
-            except (json.JSONDecodeError, TypeError):
-                tool_results[msg.name] = msg.content
+            tool_results[msg.name] = _extraer_resultado_tool(msg)
 
     intent = "dentro_dominio" if tool_results else clasif.intent
     product_type = None if (intent == "fuera_dominio" or clasif.product_type == "ninguno") else clasif.product_type
@@ -78,7 +140,7 @@ def router(state: AgentState) -> dict:
     claim_data = None
     missing_fields = None
     error = None
-
+    
     res_siniestro = tool_results.get("abrir_siniestro")
     if isinstance(res_siniestro, dict):
         if res_siniestro.get("success"):
@@ -106,6 +168,7 @@ def router(state: AgentState) -> dict:
         "missing_fields": missing_fields,
         "error": error,
     }
+
 
 
 if __name__ == "__main__":

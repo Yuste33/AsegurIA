@@ -1,9 +1,17 @@
 from typing import Literal #import para que la llm pueda inferir el tipo de dato de la variable producto en la función consulta_documentacion
-from langchain_core.tools import tool
 import json
 import pathlib
+import sys
+
+SRC_DIR = pathlib.Path(__file__).resolve().parents[1]
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
 from ingest import get_vectorstore
 from datetime import date, datetime
+from fastmcp import FastMCP
+
+mcp =  FastMCP("AsegurIA tools")
 
 DB_DIR = pathlib.Path(__file__).resolve().parents[2] / "data" / "db"
 
@@ -25,7 +33,8 @@ def _buscar_poliza(numero_poliza: str) -> dict | None:
     polizas = _cargar_json("polizas_clientes.json")
     return _buscar(polizas, "numero_poliza", numero_poliza.strip().upper())
 
-@tool
+
+@mcp.tool
 def consultar_poliza(numero_poliza: str) -> dict:
     """Consulta la información de una póliza por su número."""
 
@@ -42,7 +51,7 @@ def consultar_poliza(numero_poliza: str) -> dict:
     # si está → respuesta de éxito con los datos reales
     return {"success": True, "data": poliza}
 
-@tool
+@mcp.tool
 def consultar_siniestro(numero_siniestro: str) -> dict:
     """Consulta la información de un siniestro por su número."""
     
@@ -61,7 +70,7 @@ def consultar_siniestro(numero_siniestro: str) -> dict:
 
 
 # Tool para consultar documentación oficial de Seguros Horizonte (condiciones generales y FAQs) del paso 4. Usa RAG (retrieval-augmented generation) con Chroma y embeddings de Gemini.
-@tool
+@mcp.tool
 def consulta_documentacion(
     query: str, producto: Literal["auto", "hogar", "salud"] | None = None
 ) -> list[dict]:
@@ -98,7 +107,7 @@ def consulta_documentacion(
 
 # Tool para abrir un siniestro y que pida al usuario los datos que falten
 
-@tool
+@mcp.tool
 def abrir_siniestro(
     numero_poliza: str | None = None,
     descripcion: str | None = None,
@@ -179,27 +188,5 @@ def abrir_siniestro(
 
 
 if __name__ == "__main__":
-    poliza = consultar_poliza.invoke({"numero_poliza": "P-10023"})
-    print("Consulta de póliza (válida):")
-    print(poliza)
-
-    siniestro = consultar_siniestro.invoke({"numero_siniestro": "S-5001"})
-    print("\nConsulta de siniestro (válida):")
-    print(siniestro)
-    
-    poliza2 = consultar_poliza.invoke({"numero_poliza": "P-9999"})
-    print("Consulta de póliza (válida):")
-    print(poliza2)
-    
-    siniestro2 = consultar_siniestro.invoke({"numero_siniestro": "S-9999"})
-    print("\nConsulta de siniestro (válida):")
-    print(siniestro2)
-    
-    poliza3 = consultar_poliza.invoke({"numero_poliza": ""})
-    print("Consulta de póliza (válida):")
-    print(poliza3)
-        
-    siniestro3 = consultar_siniestro.invoke({"numero_siniestro": ""})
-    print("\nConsulta de siniestro (válida):")
-    print(siniestro3)
+    mcp.run(transport="stdio")
         
