@@ -47,7 +47,7 @@ Reglas:
 
 Excepción para abrir_siniestro:
 - A diferencia de las demás tools, SÍ debes llamar a abrir_siniestro en cuanto el cliente quiera abrir o declarar un siniestro, aunque falten datos.
-- Pasa únicamente los datos que el cliente ya haya dado explícitamente en el historial (sin inventar ni asumir ninguno —en particular, NUNCA pongas la fecha de hoy ni "hoy" si el cliente no dio una fecha concreta—, dejando en None los que falten). Llámala una sola vez por turno; si devuelve missing_fields, no la vuelvas a llamar.
+- Pasa TODOS los datos que el cliente ya haya dado explícitamente en el historial (numero_poliza, descripcion de lo ocurrido si menciona el daño/incidente, fecha concreta y/o importe_estimado), sin omitir ninguno de los que sí dio y sin inventar ni asumir ninguno que falte (en particular, NUNCA pongas la fecha de hoy ni "hoy" si el cliente no dio una fecha concreta; deja en None lo que falte). Llámala una sola vez por turno; si devuelve missing_fields, no la vuelvas a llamar.
 """
 
 # Las tools viven en el servidor MCP (src/tools/tools.py), lanzado automáticamente por stdio.

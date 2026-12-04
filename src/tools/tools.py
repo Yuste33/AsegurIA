@@ -1,4 +1,4 @@
-from typing import Literal #import para que la llm pueda inferir el tipo de dato de la variable producto en la función consulta_documentacion
+from typing import Annotated, Literal #import para que la llm pueda inferir el tipo de dato de la variable producto en la función consulta_documentacion
 import json
 import pathlib
 import sys
@@ -10,6 +10,7 @@ if str(SRC_DIR) not in sys.path:
 from ingest import get_vectorstore
 from datetime import date, datetime
 from fastmcp import FastMCP
+from pydantic import Field
 
 mcp =  FastMCP("AsegurIA tools")
 
@@ -109,10 +110,10 @@ def consulta_documentacion(
 
 @mcp.tool
 def abrir_siniestro(
-    numero_poliza: str | None = None,
-    descripcion: str | None = None,
-    fecha: str | None = None,
-    importe_estimado: float | None = None,
+    numero_poliza: Annotated[str | None, Field(description='Número de póliza del cliente (ej. "P-10023").')] = None,
+    descripcion: Annotated[str | None, Field(description='Descripción breve del daño o incidente ocurrido (ej. "rotura de tubería", "colisión frontal"). Rellénala siempre que el cliente cuente qué ha pasado.')] = None,
+    fecha: Annotated[str | None, Field(description='Fecha exacta del siniestro en formato AAAA-MM-DD (no futura). Solo rellénala si el cliente dio una fecha concreta; NUNCA asumas "hoy".')] = None,
+    importe_estimado: Annotated[float | None, Field(description='Importe estimado del daño en euros (mayor que 0).')] = None,
 ) -> dict:
     """Valida y prepara un borrador de siniestro nuevo (no lo registra definitivamente).
 
