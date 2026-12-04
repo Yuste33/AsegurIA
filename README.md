@@ -54,6 +54,7 @@ flowchart LR
 
 ### 1. Requisitos previos
 - **Python 3.11+**
+- **Node.js** *(opcional, necesario únicamente si se desea utilizar MCP Inspector)*
 - Clave de API de Google Gemini en un fichero `.env` en la raíz del proyecto:
   ```env
   GEMINI_API_KEY=tu_clave_aqui
@@ -82,6 +83,12 @@ python -m venv .venv
 ### 5. Ejecutar los tests
 ```powershell
 .venv\Scripts\python.exe -m pytest -v
+```
+
+### 6. Inspeccionar las tools con MCP Inspector (opcional)
+Si quieres probar e inspeccionar visualmente el servidor MCP (`src/tools/tools.py`), es necesario tener **Node.js** instalado (para disponer de `npx`) y ejecutar:
+```powershell
+npx @modelcontextprotocol/inspector .\.venv\Scripts\python.exe src/tools/tools.py
 ```
 
 ---
