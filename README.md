@@ -86,9 +86,9 @@ python -m venv .venv
 ```
 
 ### 6. Inspeccionar las tools con MCP Inspector (opcional)
-Si quieres probar e inspeccionar visualmente el servidor MCP (`src/tools/tools.py`), es necesario tener **Node.js** instalado (para disponer de `npx`) y ejecutar:
+Si quieres probar e inspeccionar visualmente el servidor MCP (`src/mcp_server/mcp_server.py`), es necesario tener **Node.js** instalado (para disponer de `npx`) y ejecutar:
 ```powershell
-npx @modelcontextprotocol/inspector .\.venv\Scripts\python.exe src/tools/tools.py
+npx @modelcontextprotocol/inspector .\.venv\Scripts\python.exe src/mcp_server/mcp_server.py
 ```
 
 ---

@@ -9,10 +9,8 @@ if str(SRC_DIR) not in sys.path:
 
 from ingest import get_vectorstore
 from datetime import date, datetime
-from fastmcp import FastMCP
 from pydantic import Field
 
-mcp =  FastMCP("AsegurIA tools")
 
 DB_DIR = pathlib.Path(__file__).resolve().parents[2] / "data" / "db"
 
@@ -35,7 +33,6 @@ def _buscar_poliza(numero_poliza: str) -> dict | None:
     return _buscar(polizas, "numero_poliza", numero_poliza.strip().upper())
 
 
-@mcp.tool
 def consultar_poliza(numero_poliza: str) -> dict:
     """Consulta la información de una póliza por su número."""
 
@@ -52,7 +49,6 @@ def consultar_poliza(numero_poliza: str) -> dict:
     # si está → respuesta de éxito con los datos reales
     return {"success": True, "data": poliza}
 
-@mcp.tool
 def consultar_siniestro(numero_siniestro: str) -> dict:
     """Consulta la información de un siniestro por su número."""
     
@@ -71,7 +67,6 @@ def consultar_siniestro(numero_siniestro: str) -> dict:
 
 
 # Tool para consultar documentación oficial de Seguros Horizonte (condiciones generales y FAQs) del paso 4. Usa RAG (retrieval-augmented generation) con Chroma y embeddings de Gemini.
-@mcp.tool
 def consulta_documentacion(
     query: str, producto: Literal["auto", "hogar", "salud"] | None = None
 ) -> list[dict]:
@@ -108,7 +103,6 @@ def consulta_documentacion(
 
 # Tool para abrir un siniestro y que pida al usuario los datos que falten
 
-@mcp.tool
 def abrir_siniestro(
     numero_poliza: Annotated[str | None, Field(description='Número de póliza del cliente (ej. "P-10023").')] = None,
     descripcion: Annotated[str | None, Field(description='Descripción breve del daño o incidente ocurrido (ej. "rotura de tubería", "colisión frontal"). Rellénala siempre que el cliente cuente qué ha pasado.')] = None,
@@ -186,8 +180,4 @@ def abrir_siniestro(
     }
     
 
-
-
-if __name__ == "__main__":
-    mcp.run(transport="stdio")
         
