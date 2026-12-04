@@ -1,5 +1,9 @@
-﻿import os
+import os
 import pathlib
+
+import truststore
+
+truststore.inject_into_ssl()
 
 import chromadb
 from dotenv import load_dotenv

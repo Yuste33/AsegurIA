@@ -1,6 +1,11 @@
 import os
 import pathlib
 
+import truststore
+
+# Usa el almacén de certificados nativo de Windows antes de importar clientes HTTP/SDKs
+truststore.inject_into_ssl()
+
 from dotenv import load_dotenv
 from langchain_google_genai import ChatGoogleGenerativeAI
 
