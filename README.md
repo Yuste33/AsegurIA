@@ -1,6 +1,6 @@
 # AsegurIA — Asistente Conversacional para Seguros Horizonte
 
-**AsegurIA** es un agente conversacional desarrollado con **LangGraph**, **LangChain**, **ChromaDB** y **Google Gemini** para la aseguradora ficticia *Seguros Horizonte*. Resuelve dudas sobre coberturas y exclusiones mediante RAG, consulta pólizas y siniestros reales, guía la apertura de nuevos siniestros, aplica reglas de negocio con *human-in-the-loop* (`interrupt`) y mantiene memoria persistente entre turnos con SQLite.
+**AsegurIA** es un agente conversacional desarrollado con **LangGraph**, **LangChain**, **MCP (Model Context Protocol)**, **ChromaDB** y **Google Gemini** para la aseguradora ficticia *Seguros Horizonte*. Resuelve dudas sobre coberturas y exclusiones mediante RAG, consulta pólizas y siniestros reales, guía la apertura de nuevos siniestros a través de tools expuestas por un servidor **FastMCP**, aplica reglas de negocio con *human-in-the-loop* (`interrupt`) y mantiene memoria persistente entre turnos con SQLite.
 
 ---
 
@@ -8,7 +8,8 @@
 
 ```mermaid
 flowchart LR
-    START((START)) --> router["router (Agente ReAct + Tools)"]
+    START((START)) --> router["router (Agente ReAct)"]
+    router -. "MCP (stdio)" .-> mcp["Servidor FastMCP (4 tools)"]
     router -->|dentro_dominio| reglas["reglas_negocio"]
     router -->|fuera_dominio| respuesta["respuesta"]
     reglas -->|requires_human = True| hitl["intervencion_humana (interrupt)"]
@@ -31,20 +32,25 @@ flowchart LR
 ├── checkpoints.db          # Memoria conversacional persistente en SQLite (generado)
 ├── src/
 │   ├── ingest.py           # Ingesta RAG en ChromaDB
-│   ├── llm.py              # Configuración del modelo de Gemini
+│   ├── llm.py              # Configuración del modelo de Gemini (con truststore)
 │   ├── state.py            # Esquema del estado del grafo (AgentState)
 │   ├── graph.py            # Definición y compilación del grafo LangGraph
 │   ├── chat.py             # Chatbot interactivo por consola
 │   ├── tools/
-│   │   └── tools.py        # consultar_poliza, consultar_siniestro, consulta_documentacion, abrir_siniestro
+│   │   └── tools.py        # Funciones puras: consultar_poliza, consultar_siniestro, consulta_documentacion, abrir_siniestro
+│   ├── mcp_server/
+│   │   └── mcp_server.py   # Servidor FastMCP que expone las 4 tools por stdio
+│   ├── mcp_client/
+│   │   └── mcp_client.py   # Cliente MCP (MultiServerMCPClient) y fachada del agente ReAct
 │   └── nodes/
-│       ├── router.py       # Agente ReAct + clasificación estructurada
+│       ├── router.py       # Clasificación estructurada y coordinación con el cliente MCP
 │       ├── guardrails.py   # Reglas de negocio + intervención humana (interrupt)
 │       └── respuesta.py    # Generación de respuesta final + guardrails de salida
 ├── tests/
 │   ├── test_tools.py       # Tests unitarios de las tools
 │   └── test_casos_uso.py   # Validación end-to-end de las 7 historias de usuario
-├── README.md              # Informe técnico (decisiones, alucinaciones y limitaciones)
+├── pytest.ini              # Configuración de pytest
+├── README.md               # Documentación del proyecto y guía de uso
 └── requirements.txt
 ```
 
@@ -55,9 +61,10 @@ flowchart LR
 ### 1. Requisitos previos
 - **Python 3.11+**
 - **Node.js** *(opcional, necesario únicamente si se desea utilizar MCP Inspector)*
-- Clave de API de Google Gemini en un fichero `.env` en la raíz del proyecto:
+- Clave de API de Google Gemini en un fichero `.env` en la raíz del proyecto (opcionalmente se puede sobrescribir el modelo con `GEMINI_MODEL`, por defecto `gemini-3.5-flash-lite`):
   ```env
   GEMINI_API_KEY=tu_clave_aqui
+  # GEMINI_MODEL=gemini-3.5-flash-lite
   ```
 
 ### 2. Entorno e instalación
@@ -110,7 +117,7 @@ Implementación de `src/ingest.py` con LangChain (`TextLoader` y `MarkdownHeader
 Creación de la tool RAG en `src/tools/tools.py`, que realiza una **búsqueda semántica directa sobre ChromaDB** recuperando los **3 chunks más relevantes** (`k=3`), con filtro opcional por producto (`auto`, `hogar` o `salud`) y devolviendo cada fragmento con su documento y sección de origen. Su docstring indica al LLM cuándo usarla, cuándo no y cómo resumir la consulta.
 
 ### Paso 5 — Nodo Router (agente ReAct)
-Creación de `src/nodes/router.py` con `create_agent` conectado al modelo de Gemini (`src/llm.py`), el `SYSTEM_PROMPT`, la lista de `TOOLS` y salida estructurada (`ToolStrategy(Clasificacion)`) para determinar si la consulta está `dentro_dominio` o `fuera_dominio` y a qué `product_type` pertenece (`auto`, `hogar`, `salud` o `ninguno`). Los resultados de las tools se copian directamente al estado (`tool_results`) sin pasar por el LLM, y si se ejecutó alguna tool se fuerza `dentro_dominio` como red de seguridad.
+Creación de `src/nodes/router.py` con el `SYSTEM_PROMPT` y salida estructurada (`ToolStrategy(Clasificacion)`) para determinar si la consulta está `dentro_dominio` o `fuera_dominio` y a qué `product_type` pertenece (`auto`, `hogar`, `salud` o `ninguno`). La invocación del agente ReAct y la conexión con las tools se delegan en el cliente MCP (`src/mcp_client/mcp_client.py`). Los resultados de las tools se copian directamente al estado (`tool_results`) sin pasar por el LLM, y si se ejecutó alguna tool se fuerza `dentro_dominio` como red de seguridad.
 
 ### Paso 6 — Apertura de siniestro (`abrir_siniestro`)
 Implementación de la tool `abrir_siniestro` reutilizando `_buscar_poliza`. Recibe `numero_poliza`, `descripcion`, `fecha` (`AAAA-MM-DD`) e `importe_estimado` (todos opcionales para que el LLM nunca los invente). Las validaciones se hacen en código: primero comprueba si faltan datos (`missing_fields`); si están todos, valida póliza vigente, fecha válida no futura e importe mayor que 0 acumulando los errores. Si todo es correcto, genera un borrador en estado `pendiente_revision` (`claim_data`) sin confirmarlo definitivamente hasta pasar las reglas de negocio.
@@ -131,4 +138,14 @@ Además, se creó `src/chat.py`, un bucle interactivo por consola que permite co
 Integración de `SqliteSaver` (`langgraph-checkpoint-sqlite`) en `src/graph.py` guardando los checkpoints en `checkpoints.db` por `thread_id`. Así el agente recuerda turnos anteriores (incluso tras reiniciar el proceso) y permite completar una apertura de siniestro repartida en varios mensajes sin volver a pedir datos ya aportados.
 
 ### Paso 10 — Validación end-to-end
-Creación de `tests/test_casos_uso.py` con pruebas automatizadas para las **7 historias de usuario** completas, junto con `tests/test_tools.py` para las pruebas unitarias de las tools y el informe técnico en `INFORME.md`.
+Creación de `tests/test_casos_uso.py` con pruebas automatizadas para las **7 historias de usuario** completas, junto con `tests/test_tools.py` para las pruebas unitarias de las tools.
+
+---
+
+## Arquitectura MCP (cliente y servidor desacoplados)
+
+Las tools del asistente están desacopladas del grafo de LangGraph mediante **Model Context Protocol (MCP)**:
+
+- **Definición de tools (`src/tools/tools.py`)**: funciones Python puras (sin acoplamiento a LangChain), lo que permite probarlas directamente en `tests/test_tools.py` y registrarlas de forma limpia en el servidor MCP.
+- **Servidor MCP (`src/mcp_server/mcp_server.py`)**: servidor **FastMCP** (`"AsegurIA tools"`) que registra las 4 tools (`consulta_documentacion`, `consultar_poliza`, `consultar_siniestro`, `abrir_siniestro`) y las expone por transporte `stdio`.
+- **Cliente MCP (`src/mcp_client/mcp_client.py`)**: encapsula `MultiServerMCPClient` (`langchain-mcp-adapters`), gestiona la conexión y caché de las tools del servidor por `stdio` (`_get_tools_mcp`), instancia el agente ReAct por turno con `checkpointer=False` (para no heredar el `SqliteSaver` síncrono del grafo principal), normaliza las respuestas MCP en `extraer_resultado_tool` (incluyendo `structured_content` de FastMCP) y ofrece la fachada síncrona `invocar_agente_mcp` consumida por `src/nodes/router.py`.
