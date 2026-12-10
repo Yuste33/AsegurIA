@@ -9,7 +9,7 @@
 ```mermaid
 flowchart LR
     START((START)) --> router["router (Agente ReAct)"]
-    router -. "MCP (stdio)" .-> mcp["Servidor FastMCP (4 tools)"]
+    router -. "MCP (HTTP :2024)" .-> mcp["Servidor FastMCP AsegurIA (4 tools)"]
     router -->|dentro_dominio| reglas["reglas_negocio"]
     router -->|fuera_dominio| respuesta["respuesta"]
     reglas -->|requires_human = True| hitl["intervencion_humana (interrupt)"]
@@ -39,7 +39,7 @@ flowchart LR
 │   ├── tools/
 │   │   └── tools.py        # Funciones puras: consultar_poliza, consultar_siniestro, consulta_documentacion, abrir_siniestro
 │   ├── mcp_server/
-│   │   └── mcp_server.py   # Servidor FastMCP que expone las 4 tools por stdio
+│   │   └── mcp_server.py   # Servidores FastMCP por HTTP: AsegurIA (:2024) y Perito (:2025)
 │   ├── mcp_client/
 │   │   └── mcp_client.py   # Cliente MCP (MultiServerMCPClient) y fachada del agente ReAct
 │   └── nodes/
@@ -78,7 +78,29 @@ python -m venv .venv
 .venv\Scripts\python.exe src\ingest.py
 ```
 
-### 4. Ejecutar el chatbot interactivo
+### 4. Levantar los servidores MCP
+Las tools se sirven por **HTTP** desde dos servidores FastMCP independientes, uno por terminal. **Deben estar levantados antes de ejecutar el chatbot, los tests end-to-end o los agentes.** Ejecuta cada comando en una terminal distinta desde la raíz del proyecto y déjala abierta:
+
+**Terminal 1: tools de AsegurIA** (`http://127.0.0.1:2024/mcp`)
+```powershell
+.venv\Scripts\python.exe src\mcp_server\mcp_server.py
+```
+
+**Terminal 2: tools del Perito** (`http://127.0.0.1:2025/mcp`)
+```powershell
+.venv\Scripts\python.exe src\mcp_server\mcp_server.py perito
+```
+
+| Servidor | Puerto | URL | Tools |
+|---|---|---|---|
+| AsegurIA | 2024 | `http://127.0.0.1:2024/mcp` | `consulta_documentacion`, `consultar_poliza`, `consultar_siniestro`, `abrir_siniestro` |
+| Perito | 2025 | `http://127.0.0.1:2025/mcp` | `asignar_perito`, `analizar_fotos`, `valorar_dano`, `emitir_informe`, `consultar_peritacion` |
+
+> [!NOTE]
+> El puerto **8001** queda reservado para el agente A2A del perito (`src/perito/perito.py`). Si al arrancar aparece `address already in use`, otro proceso ocupa el puerto (por ejemplo, `langgraph dev` usa el 2024 por defecto); ciérralo o cambia `PUERTO_ASEGURIA` / `PUERTO_PERITO` en `mcp_server.py` y `URL_ASEGURIA` / `URL_PERITO` en `mcp_client.py`.
+
+### 5. Ejecutar el chatbot interactivo
+Con los dos servidores MCP levantados, en una tercera terminal:
 ```powershell
 # Sesión por defecto ("chat-consola-1")
 .venv\Scripts\python.exe src\chat.py
@@ -87,16 +109,28 @@ python -m venv .venv
 .venv\Scripts\python.exe src\chat.py mi-sesion
 ```
 
-### 5. Ejecutar los tests
+### 6. Ejecutar los tests
 ```powershell
 .venv\Scripts\python.exe -m pytest -v
 ```
 
-### 6. Inspeccionar las tools con MCP Inspector (opcional)
-Si quieres probar e inspeccionar visualmente el servidor MCP (`src/mcp_server/mcp_server.py`), es necesario tener **Node.js** instalado (para disponer de `npx`) y ejecutar:
+### 7. Inspeccionar las tools con MCP Inspector (opcional)
+Requiere **Node.js** (para disponer de `npx`) y tener levantados los servidores MCP del paso 4. El inspector no arranca los servidores: solo se conecta a ellos por URL. En otra terminal:
 ```powershell
-npx @modelcontextprotocol/inspector .\.venv\Scripts\python.exe src/mcp_server/mcp_server.py
+$env:NO_PROXY = "localhost,127.0.0.1"; npx @modelcontextprotocol/inspector
 ```
+
+Se abrirá el navegador con la URL del inspector (incluye `?MCP_INSPECTOR_TOKEN=...`; no la escribas a mano). Después:
+1. Pulsa **Add Servers** y añade un servidor con **Transport** `streamable-http` y la **URL** de la tabla anterior (`http://127.0.0.1:2024/mcp` o `http://127.0.0.1:2025/mcp`).
+2. Activa el interruptor de la tarjeta para conectar y consulta la pestaña **Tools**.
+
+El inspector solo mantiene una conexión activa a la vez; para cambiar de servidor, desactiva uno y activa el otro. Esto no afecta a los agentes, que se conectan a ambos simultáneamente.
+
+> [!TIP]
+> Si aparece `PORT IS IN USE` o `Unauthorized` al añadir un servidor, hay un inspector antiguo abierto. Ciérralo y vuelve a lanzar el comando:
+> ```powershell
+> Get-NetTCPConnection -State Listen -LocalPort 6274,6277 -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+> ```
 
 ---
 
@@ -147,5 +181,5 @@ Creación de `tests/test_casos_uso.py` con pruebas automatizadas para las **7 hi
 Las tools del asistente están desacopladas del grafo de LangGraph mediante **Model Context Protocol (MCP)**:
 
 - **Definición de tools (`src/tools/tools.py`)**: funciones Python puras (sin acoplamiento a LangChain), lo que permite probarlas directamente en `tests/test_tools.py` y registrarlas de forma limpia en el servidor MCP.
-- **Servidor MCP (`src/mcp_server/mcp_server.py`)**: servidor **FastMCP** (`"AsegurIA tools"`) que registra las 4 tools (`consulta_documentacion`, `consultar_poliza`, `consultar_siniestro`, `abrir_siniestro`) y las expone por transporte `stdio`.
-- **Cliente MCP (`src/mcp_client/mcp_client.py`)**: encapsula `MultiServerMCPClient` (`langchain-mcp-adapters`), gestiona la conexión y caché de las tools del servidor por `stdio` (`_get_tools_mcp`), instancia el agente ReAct por turno con `checkpointer=False` (para no heredar el `SqliteSaver` síncrono del grafo principal), normaliza las respuestas MCP en `extraer_resultado_tool` (incluyendo `structured_content` de FastMCP) y ofrece la fachada síncrona `invocar_agente_mcp` consumida por `src/nodes/router.py`.
+- **Servidores MCP (`src/mcp_server/mcp_server.py`)**: dos servidores **FastMCP** expuestos por transporte HTTP (*streamable HTTP*), uno por proceso: `"AsegurIA tools"` en el puerto 2024 (`consulta_documentacion`, `consultar_poliza`, `consultar_siniestro`, `abrir_siniestro`) y `"Perito tools"` en el puerto 2025 (`asignar_perito`, `analizar_fotos`, `valorar_dano`, `emitir_informe`, `consultar_peritacion`). Se elige cuál levantar con el argumento `perito`.
+- **Cliente MCP (`src/mcp_client/mcp_client.py`)**: encapsula `MultiServerMCPClient` (`langchain-mcp-adapters`), gestiona la conexión por HTTP y la caché de las tools de cada servidor (`_get_tools_mcp` para AsegurIA y `_get_tools_perito` para el Perito), instancia el agente ReAct por turno con `checkpointer=False` (para no heredar el `SqliteSaver` síncrono del grafo principal), normaliza las respuestas MCP en `extraer_resultado_tool` (incluyendo `structured_content` de FastMCP) y ofrece la fachada síncrona `invocar_agente_mcp` consumida por `src/nodes/router.py`.

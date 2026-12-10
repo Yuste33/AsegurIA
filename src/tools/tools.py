@@ -178,6 +178,106 @@ def abrir_siniestro(
             "importe_estimado": float(importe_estimado),
         },
     }
-    
 
-        
+def asignar_perito(siniestro: dict) -> dict:
+    """Asigna un perito a un siniestro pendiente de revisión.
+
+    Args:
+        siniestro: Diccionario con los datos del siniestro (debe incluir "producto").
+    """
+    producto = siniestro.get("producto")
+    if not producto:
+        return {"success": False, "message": "El siniestro no tiene producto definido"}
+
+    # Asignación de perito según el producto
+    peritos = {
+        "auto": {"nombre": "Laura Pérez", "email": "laura.perez@seguros.com"},
+        "hogar": {"nombre": "Carlos García", "email": "carlos.garcia@seguros.com"},
+        "salud": {"nombre": "María López", "email": "maria.lopez@seguros.com"},
+    }
+
+    perito = peritos.get(producto)
+    if not perito:
+        return {"success": False, "message": "No hay perito disponible para este producto"}
+
+    return {"success": True, "perito": perito}
+
+def analizar_fotos (fotos: list[str]) -> dict:
+    """Analiza fotos de un siniestro y devuelve un dict con la evaluación.
+
+    Args:
+        fotos: Lista de URLs o paths de las fotos a analizar.
+    """
+    if not fotos:
+        return {"success": False, "message": "No se proporcionaron fotos para analizar"}
+
+    # Simulación de análisis de fotos (en un caso real, se llamaría a un modelo de visión)
+    evaluacion = []
+    for i, foto in enumerate(fotos):
+        evaluacion.append({
+            "foto": foto,
+            "evaluacion": f"Foto {i+1}: daño visible, requiere revisión",
+        })
+
+    return {"success": True, "evaluacion": evaluacion}
+
+def valorar_dano (descripcion: str, fotos: list[str]) -> dict:
+    """Valora el daño de un siniestro según la descripción y las fotos.
+
+    Args:
+        descripcion: Descripción breve del daño o incidente.
+        fotos: Lista de URLs o paths de las fotos a analizar.
+    """
+    if not descripcion or not descripcion.strip():
+        return {"success": False, "message": "Descripción del daño no proporcionada"}
+    if not fotos:
+        return {"success": False, "message": "No se proporcionaron fotos para valorar el daño"}
+
+    # Simulación de valoración del daño (en un caso real, se llamaría a un modelo de valoración)
+    valoracion = {
+        "descripcion": descripcion.strip(),
+        "importe_estimado": 1500.0,  # Valor estimado simulado
+        "comentario": "Valoración preliminar basada en la descripción y las fotos",
+    }
+
+    return {"success": True, "valoracion": valoracion}
+
+def emitir_informe( siniestro: dict, valoracion: dict) -> dict:
+    """Emite un informe final del siniestro con la valoración del daño.
+
+    Args:
+        siniestro: Diccionario con los datos del siniestro.
+        valoracion: Diccionario con la valoración del daño.
+    """
+    if not siniestro or not valoracion:
+        return {"success": False, "message": "Datos insuficientes para emitir el informe"}
+
+    informe = {
+        "numero_poliza": siniestro.get("numero_poliza"),
+        "producto": siniestro.get("producto"),
+        "descripcion": valoracion.get("descripcion"),
+        "importe_estimado": valoracion.get("importe_estimado"),
+        "comentario": valoracion.get("comentario"),
+        "fecha_informe": date.today().isoformat(),
+    }
+
+    return {"success": True, "informe": informe}
+
+def consultar_peritacion(siniestro: dict) -> dict:
+    """Consulta el estado de la peritación de un siniestro.
+
+    Args:
+        siniestro: Diccionario con los datos del siniestro.
+    """
+    if not siniestro:
+        return {"success": False, "message": "Datos insuficientes para consultar la peritación"}
+
+    # Simulación de consulta de peritación (en un caso real, se consultaría una base de datos)
+    estado_peritacion = {
+        "numero_poliza": siniestro.get("numero_poliza"),
+        "producto": siniestro.get("producto"),
+        "estado": "en_proceso",  # Estado simulado
+        "fecha_actualizacion": date.today().isoformat(),
+    }
+
+    return {"success": True, "estado_peritacion": estado_peritacion}

@@ -13,39 +13,71 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 
 from llm import get_llm
 
-SERVER_SCRIPT = str(
-    pathlib.Path(__file__).resolve().parents[1] / "mcp_server" / "mcp_server.py"
-)
+# Los servidores MCP se levantan aparte (uno por terminal), ver mcp_server.py
+URL_ASEGURIA = "http://127.0.0.1:2024/mcp"
+URL_PERITO = "http://127.0.0.1:2025/mcp"
 NOMBRES_TOOLS = {
     "consulta_documentacion",
     "consultar_poliza",
     "consultar_siniestro",
     "abrir_siniestro",
 }
+NOMBRE_PERITO_TOOLS = {
+    "asignar_perito",
+    "analizar_fotos",
+    "valorar_dano",
+    "emitir_informe",
+    "consultar_peritacion",
+}
 
 _cliente_mcp = MultiServerMCPClient(
     {
         "asegurIA": {
-            "transport": "stdio",
-            "command": sys.executable,
-            "args": [SERVER_SCRIPT],
+            "transport": "streamable_http",
+            "url": URL_ASEGURIA,
         }
     }
 )
-_tools_mcp = None
 
+
+_cliente_perito = MultiServerMCPClient(
+    {
+        "perito": {
+            "transport": "streamable_http",
+            "url": URL_PERITO,
+        }
+    }
+)
+
+_tools_mcp = None
+_tools_perito = None
 
 async def _get_tools_mcp():
-    """Obtiene y cachea la definición de las tools desde el servidor MCP por stdio."""
+    """Obtiene y cachea las tools del servidor MCP de AsegurIA (HTTP)."""
     global _tools_mcp
     if _tools_mcp is None:
         try:
             _tools_mcp = await _cliente_mcp.get_tools()
         except Exception as exc:
             raise RuntimeError(
-                f"No se pudo iniciar o conectar con el servidor MCP por stdio ({SERVER_SCRIPT})."
+                f"No se pudo conectar con el servidor MCP de AsegurIA ({URL_ASEGURIA}). "
+                "¿Está levantado?"
             ) from exc
     return _tools_mcp
+
+
+async def _get_tools_perito():
+    """Obtiene y cachea las tools del servidor MCP del perito (HTTP)."""
+    global _tools_perito
+    if _tools_perito is None:
+        try:
+            _tools_perito = await _cliente_perito.get_tools()
+        except Exception as exc:
+            raise RuntimeError(
+                f"No se pudo conectar con el servidor MCP del perito ({URL_PERITO}). "
+                "¿Está levantado?"
+            ) from exc
+    return _tools_perito
 
 
 def extraer_resultado_tool(msg: ToolMessage):

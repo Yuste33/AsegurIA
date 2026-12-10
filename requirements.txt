@@ -16,3 +16,5 @@ mcp>=1.24,<2
 langchain-mcp-adapters
 truststore
 langchain-mcp-adapters
+google-adk
+helpers
