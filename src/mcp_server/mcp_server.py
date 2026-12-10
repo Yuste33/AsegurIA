@@ -32,14 +32,14 @@ mcp2.tool(valorar_dano)
 mcp2.tool(emitir_informe)
 mcp2.tool(consultar_peritacion)
 
-# Puertos MCP (distintos de los agentes A2A: perito A2A usa el 8001)
-PUERTO_ASEGURIA = 2024
-PUERTO_PERITO = 2025
+# Puertos MCP (distintos de los agentes A2A: adk web 8000, perito A2A 8001)
+PUERTO_ASEGURIA = 8010
+PUERTO_PERITO = 8011
 
 if __name__ == "__main__":
     # run() es bloqueante: un servidor por proceso/terminal.
-    #   python src/mcp_server/mcp_server.py          -> AsegurIA (2024)
-    #   python src/mcp_server/mcp_server.py perito   -> Perito   (2025)
+    #   python src/mcp_server/mcp_server.py          -> AsegurIA (8010)
+    #   python src/mcp_server/mcp_server.py perito   -> Perito   (8011)
     if len(sys.argv) > 1 and sys.argv[1] == "perito":
         mcp2.run(transport="http", host="127.0.0.1", port=PUERTO_PERITO)
     else:

@@ -1,0 +1,79 @@
+[
+  {
+    "id_perito": "P-001",
+    "nombre": "Laura Pérez",
+    "telefono": "+34 611 234 501",
+    "email": "laura.perez@seguroshorizonte.com",
+    "especialidad": "auto",
+    "horario": {
+      "lunes": ["09:00-14:00", "16:00-18:00"],
+      "martes": ["09:00-14:00"],
+      "miercoles": ["09:00-14:00", "16:00-18:00"],
+      "jueves": ["09:00-14:00"],
+      "viernes": ["09:00-13:00"]
+    }
+  },
+  {
+    "id_perito": "P-002",
+    "nombre": "Javier Moreno",
+    "telefono": "+34 622 345 602",
+    "email": "javier.moreno@seguroshorizonte.com",
+    "especialidad": "auto",
+    "horario": {
+      "martes": ["10:00-14:00", "15:00-19:00"],
+      "jueves": ["10:00-14:00", "15:00-19:00"],
+      "sabado": ["09:00-13:00"]
+    }
+  },
+  {
+    "id_perito": "P-003",
+    "nombre": "Carlos García",
+    "telefono": "+34 633 456 703",
+    "email": "carlos.garcia@seguroshorizonte.com",
+    "especialidad": "hogar",
+    "horario": {
+      "lunes": ["08:30-14:30"],
+      "martes": ["08:30-14:30"],
+      "miercoles": ["08:30-14:30"],
+      "jueves": ["08:30-14:30"],
+      "viernes": ["08:30-14:30"]
+    }
+  },
+  {
+    "id_perito": "P-004",
+    "nombre": "Elena Ruiz",
+    "telefono": "+34 644 567 804",
+    "email": "elena.ruiz@seguroshorizonte.com",
+    "especialidad": "hogar",
+    "horario": {
+      "lunes": ["15:00-20:00"],
+      "miercoles": ["15:00-20:00"],
+      "viernes": ["15:00-20:00"],
+      "sabado": ["10:00-14:00"]
+    }
+  },
+  {
+    "id_perito": "P-005",
+    "nombre": "María López",
+    "telefono": "+34 655 678 905",
+    "email": "maria.lopez@seguroshorizonte.com",
+    "especialidad": "salud",
+    "horario": {
+      "lunes": ["09:00-15:00"],
+      "martes": ["09:00-15:00"],
+      "miercoles": ["09:00-15:00"],
+      "jueves": ["09:00-15:00"]
+    }
+  },
+  {
+    "id_perito": "P-006",
+    "nombre": "Andrés Navarro",
+    "telefono": "+34 666 789 006",
+    "email": "andres.navarro@seguroshorizonte.com",
+    "especialidad": "salud",
+    "horario": {
+      "jueves": ["16:00-20:00"],
+      "viernes": ["09:00-14:00", "16:00-20:00"]
+    }
+  }
+]

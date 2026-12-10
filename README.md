@@ -8,15 +8,19 @@
 
 ```mermaid
 flowchart LR
-    START((START)) --> router["router (Agente ReAct)"]
-    router -. "MCP (HTTP :2024)" .-> mcp["Servidor FastMCP AsegurIA (4 tools)"]
+    START((START)) --> orquestador["Orquestador (ADK / A2A :8000)"]
+    orquestador -->|AsegurIA| router["router AsegurIA (Agente ReAct)"]
+    orquestador -->|"Perito (A2A :8001)"| perito["PeritoAgent (ADK / A2A :8001)"]
+    perito -. "MCP (HTTP :8011)" .-> mcp_perito["Servidor FastMCP Perito (5 tools)"]
+    perito --> END((END))
+    router -. "MCP (HTTP :8010)" .-> mcp_aseguria["Servidor FastMCP AsegurIA (4 tools)"]
     router -->|dentro_dominio| reglas["reglas_negocio"]
     router -->|fuera_dominio| respuesta["respuesta"]
     reglas -->|requires_human = True| hitl["intervencion_humana (interrupt)"]
     reglas -->|requires_human = False| respuesta
     hitl --> respuesta
     respuesta --> guardrails["guardrails_salida"]
-    guardrails --> END((END))
+    guardrails --> END
 ```
 
 ---
@@ -26,8 +30,8 @@ flowchart LR
 ```text
 .
 ├── data/
-│   ├── db/                 # polizas_clientes.json y siniestros_historico.json
-│   └── docs/               # Condiciones generales (auto, hogar, salud) y FAQs
+│   ├── db/                 # polizas_clientes.json, siniestros_historico.json, peritacion.json y agendas.json
+│   └── docs/               # Condiciones generales (auto, hogar, salud), FAQs y documentación de casos de uso
 ├── chroma_db/              # Índice vectorial persistente de ChromaDB (generado)
 ├── checkpoints.db          # Memoria conversacional persistente en SQLite (generado)
 ├── src/
@@ -36,10 +40,15 @@ flowchart LR
 │   ├── state.py            # Esquema del estado del grafo (AgentState)
 │   ├── graph.py            # Definición y compilación del grafo LangGraph
 │   ├── chat.py             # Chatbot interactivo por consola
+│   ├── orquestador/
+│   │   ├── orquestador.py  # Agente Orquestador (Google ADK / A2A :8000) que deriva a AsegurIA o Perito
+│   │   └── agent.py        # Punto de entrada de root_agent para Google ADK
+│   ├── perito/
+│   │   └── perito.py       # Agente Perito (Google ADK / A2A :8001) conectado al servidor MCP del Perito
 │   ├── tools/
-│   │   └── tools.py        # Funciones puras: consultar_poliza, consultar_siniestro, consulta_documentacion, abrir_siniestro
+│   │   └── tools.py        # Funciones puras de AsegurIA (pólizas, siniestros, RAG) y del Perito (peritaciones)
 │   ├── mcp_server/
-│   │   └── mcp_server.py   # Servidores FastMCP por HTTP: AsegurIA (:2024) y Perito (:2025)
+│   │   └── mcp_server.py   # Servidores FastMCP por HTTP: AsegurIA (:8010) y Perito (:8011)
 │   ├── mcp_client/
 │   │   └── mcp_client.py   # Cliente MCP (MultiServerMCPClient) y fachada del agente ReAct
 │   └── nodes/
@@ -81,20 +90,20 @@ python -m venv .venv
 ### 4. Levantar los servidores MCP
 Las tools se sirven por **HTTP** desde dos servidores FastMCP independientes, uno por terminal. **Deben estar levantados antes de ejecutar el chatbot, los tests end-to-end o los agentes.** Ejecuta cada comando en una terminal distinta desde la raíz del proyecto y déjala abierta:
 
-**Terminal 1: tools de AsegurIA** (`http://127.0.0.1:2024/mcp`)
+**Terminal 1: tools de AsegurIA** (`http://127.0.0.1:8010/mcp`)
 ```powershell
 .venv\Scripts\python.exe src\mcp_server\mcp_server.py
 ```
 
-**Terminal 2: tools del Perito** (`http://127.0.0.1:2025/mcp`)
+**Terminal 2: tools del Perito** (`http://127.0.0.1:8011/mcp`)
 ```powershell
 .venv\Scripts\python.exe src\mcp_server\mcp_server.py perito
 ```
 
 | Servidor | Puerto | URL | Tools |
 |---|---|---|---|
-| AsegurIA | 2024 | `http://127.0.0.1:2024/mcp` | `consulta_documentacion`, `consultar_poliza`, `consultar_siniestro`, `abrir_siniestro` |
-| Perito | 2025 | `http://127.0.0.1:2025/mcp` | `asignar_perito`, `analizar_fotos`, `valorar_dano`, `emitir_informe`, `consultar_peritacion` |
+| AsegurIA | 8010 | `http://127.0.0.1:8010/mcp` | `consulta_documentacion`, `consultar_poliza`, `consultar_siniestro`, `abrir_siniestro` |
+| Perito | 8011 | `http://127.0.0.1:8011/mcp` | `asignar_perito`, `analizar_fotos`, `valorar_dano`, `emitir_informe`, `consultar_peritacion` |
 
 > [!NOTE]
 > El puerto **8001** queda reservado para el agente A2A del perito (`src/perito/perito.py`). Si al arrancar aparece `address already in use`, otro proceso ocupa el puerto (por ejemplo, `langgraph dev` usa el 2024 por defecto); ciérralo o cambia `PUERTO_ASEGURIA` / `PUERTO_PERITO` en `mcp_server.py` y `URL_ASEGURIA` / `URL_PERITO` en `mcp_client.py`.
@@ -121,7 +130,7 @@ $env:NO_PROXY = "localhost,127.0.0.1"; npx @modelcontextprotocol/inspector
 ```
 
 Se abrirá el navegador con la URL del inspector (incluye `?MCP_INSPECTOR_TOKEN=...`; no la escribas a mano). Después:
-1. Pulsa **Add Servers** y añade un servidor con **Transport** `streamable-http` y la **URL** de la tabla anterior (`http://127.0.0.1:2024/mcp` o `http://127.0.0.1:2025/mcp`).
+1. Pulsa **Add Servers** y añade un servidor con **Transport** `streamable-http` y la **URL** de la tabla anterior (`http://127.0.0.1:8010/mcp` o `http://127.0.0.1:8011/mcp`).
 2. Activa el interruptor de la tarjeta para conectar y consulta la pestaña **Tools**.
 
 El inspector solo mantiene una conexión activa a la vez; para cambiar de servidor, desactiva uno y activa el otro. Esto no afecta a los agentes, que se conectan a ambos simultáneamente.
@@ -181,5 +190,5 @@ Creación de `tests/test_casos_uso.py` con pruebas automatizadas para las **7 hi
 Las tools del asistente están desacopladas del grafo de LangGraph mediante **Model Context Protocol (MCP)**:
 
 - **Definición de tools (`src/tools/tools.py`)**: funciones Python puras (sin acoplamiento a LangChain), lo que permite probarlas directamente en `tests/test_tools.py` y registrarlas de forma limpia en el servidor MCP.
-- **Servidores MCP (`src/mcp_server/mcp_server.py`)**: dos servidores **FastMCP** expuestos por transporte HTTP (*streamable HTTP*), uno por proceso: `"AsegurIA tools"` en el puerto 2024 (`consulta_documentacion`, `consultar_poliza`, `consultar_siniestro`, `abrir_siniestro`) y `"Perito tools"` en el puerto 2025 (`asignar_perito`, `analizar_fotos`, `valorar_dano`, `emitir_informe`, `consultar_peritacion`). Se elige cuál levantar con el argumento `perito`.
+- **Servidores MCP (`src/mcp_server/mcp_server.py`)**: dos servidores **FastMCP** expuestos por transporte HTTP (*streamable HTTP*), uno por proceso: `"AsegurIA tools"` en el puerto 8010 (`consulta_documentacion`, `consultar_poliza`, `consultar_siniestro`, `abrir_siniestro`) y `"Perito tools"` en el puerto 8011 (`asignar_perito`, `analizar_fotos`, `valorar_dano`, `emitir_informe`, `consultar_peritacion`). Se elige cuál levantar con el argumento `perito`.
 - **Cliente MCP (`src/mcp_client/mcp_client.py`)**: encapsula `MultiServerMCPClient` (`langchain-mcp-adapters`), gestiona la conexión por HTTP y la caché de las tools de cada servidor (`_get_tools_mcp` para AsegurIA y `_get_tools_perito` para el Perito), instancia el agente ReAct por turno con `checkpointer=False` (para no heredar el `SqliteSaver` síncrono del grafo principal), normaliza las respuestas MCP en `extraer_resultado_tool` (incluyendo `structured_content` de FastMCP) y ofrece la fachada síncrona `invocar_agente_mcp` consumida por `src/nodes/router.py`.

@@ -14,8 +14,8 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 from llm import get_llm
 
 # Los servidores MCP se levantan aparte (uno por terminal), ver mcp_server.py
-URL_ASEGURIA = "http://127.0.0.1:2024/mcp"
-URL_PERITO = "http://127.0.0.1:2025/mcp"
+URL_ASEGURIA = "http://127.0.0.1:8010/mcp"
+URL_PERITO = "http://127.0.0.1:8011/mcp"
 NOMBRES_TOOLS = {
     "consulta_documentacion",
     "consultar_poliza",

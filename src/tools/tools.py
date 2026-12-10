@@ -179,28 +179,67 @@ def abrir_siniestro(
         },
     }
 
-def asignar_perito(siniestro: dict) -> dict:
-    """Asigna un perito a un siniestro pendiente de revisión.
+def asignar_perito(
+    siniestro: Annotated[dict, Field(description='Datos del siniestro; debe incluir "producto" ("auto", "hogar" o "salud").')],
+    dia: Annotated[
+        Literal["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"] | None,
+        Field(description="Opcional. Día de la semana en que el cliente prefiere la visita del perito."),
+    ] = None,
+) -> dict:
+    """Asigna un perito a un siniestro según su producto, consultando la agenda de peritos.
+
+    Devuelve el perito asignado con su nombre, teléfono, email y horario disponible.
+    Si se indica un día, solo se asignan peritos con disponibilidad ese día; si no,
+    se elige el perito de la especialidad con más horas disponibles a la semana.
 
     Args:
         siniestro: Diccionario con los datos del siniestro (debe incluir "producto").
+        dia: Opcional. Día de la semana preferido para la visita (sin tildes).
     """
-    producto = siniestro.get("producto")
+    producto = (siniestro or {}).get("producto")
     if not producto:
         return {"success": False, "message": "El siniestro no tiene producto definido"}
 
-    # Asignación de perito según el producto
-    peritos = {
-        "auto": {"nombre": "Laura Pérez", "email": "laura.perez@seguros.com"},
-        "hogar": {"nombre": "Carlos García", "email": "carlos.garcia@seguros.com"},
-        "salud": {"nombre": "María López", "email": "maria.lopez@seguros.com"},
+    agendas = _cargar_json("agendas.json")
+    candidatos = [p for p in agendas if p.get("especialidad") == producto]
+    if not candidatos:
+        return {"success": False, "message": f"No hay peritos de {producto} en la agenda"}
+
+    if dia:
+        dia = dia.strip().lower()
+        candidatos = [p for p in candidatos if p.get("horario", {}).get(dia)]
+        if not candidatos:
+            return {
+                "success": False,
+                "message": f"No hay peritos de {producto} disponibles el {dia}",
+            }
+
+    # Se prioriza el perito con más horas disponibles a la semana
+    perito = max(candidatos, key=_horas_semanales)
+
+    return {
+        "success": True,
+        "perito": {
+            "id_perito": perito["id_perito"],
+            "nombre": perito["nombre"],
+            "telefono": perito["telefono"],
+            "email": perito["email"],
+            "especialidad": perito["especialidad"],
+            "horario": {dia: perito["horario"][dia]} if dia else perito["horario"],
+        },
     }
 
-    perito = peritos.get(producto)
-    if not perito:
-        return {"success": False, "message": "No hay perito disponible para este producto"}
 
-    return {"success": True, "perito": perito}
+def _horas_semanales(perito: dict) -> float:
+    """Suma las horas disponibles de un perito a lo largo de la semana."""
+    total = 0.0
+    for franjas in perito.get("horario", {}).values():
+        for franja in franjas:
+            inicio, fin = franja.split("-")
+            h_ini = datetime.strptime(inicio, "%H:%M")
+            h_fin = datetime.strptime(fin, "%H:%M")
+            total += (h_fin - h_ini).seconds / 3600
+    return total
 
 def analizar_fotos (fotos: list[str]) -> dict:
     """Analiza fotos de un siniestro y devuelve un dict con la evaluación.
@@ -263,21 +302,53 @@ def emitir_informe( siniestro: dict, valoracion: dict) -> dict:
 
     return {"success": True, "informe": informe}
 
-def consultar_peritacion(siniestro: dict) -> dict:
+def consultar_peritacion(
+    numero_siniestro: Annotated[str | None, Field(description='Número del siniestro (ej. "S-5002").')] = None,
+    id_peritacion: Annotated[str | None, Field(description='Identificador de la peritación (ej. "PER-2024-0031").')] = None,
+) -> dict:
     """Consulta el estado de la peritación de un siniestro.
 
+    Busca por número de siniestro o por id de peritación (basta con uno de los dos).
+    Devuelve el estado, la fecha de visita, los daños observados, la valoración,
+    el informe (si ya se emitió) y los datos de contacto del perito asignado.
+    Si un siniestro tiene varias peritaciones, devuelve la más reciente.
+
     Args:
-        siniestro: Diccionario con los datos del siniestro.
+        numero_siniestro: Número del siniestro (ej. "S-5002").
+        id_peritacion: Identificador de la peritación (ej. "PER-2024-0031").
     """
-    if not siniestro:
-        return {"success": False, "message": "Datos insuficientes para consultar la peritación"}
+    if not (numero_siniestro and numero_siniestro.strip()) and not (
+        id_peritacion and id_peritacion.strip()
+    ):
+        return {
+            "success": False,
+            "message": "Indica el número de siniestro o el id de la peritación",
+        }
 
-    # Simulación de consulta de peritación (en un caso real, se consultaría una base de datos)
-    estado_peritacion = {
-        "numero_poliza": siniestro.get("numero_poliza"),
-        "producto": siniestro.get("producto"),
-        "estado": "en_proceso",  # Estado simulado
-        "fecha_actualizacion": date.today().isoformat(),
-    }
+    peritaciones = _cargar_json("peritacion.json")
+    if id_peritacion and id_peritacion.strip():
+        encontradas = [
+            p for p in peritaciones
+            if p.get("id_peritacion") == id_peritacion.strip().upper()
+        ]
+    else:
+        encontradas = [
+            p for p in peritaciones
+            if p.get("numero_siniestro") == numero_siniestro.strip().upper()
+        ]
 
-    return {"success": True, "estado_peritacion": estado_peritacion}
+    if not encontradas:
+        return {"success": False, "message": "No hay ninguna peritación para ese siniestro"}
+
+    peritacion = dict(max(encontradas, key=lambda p: p.get("fecha_asignacion", "")))
+
+    # Se añaden los datos de contacto del perito desde la agenda
+    perito = _buscar(_cargar_json("agendas.json"), "id_perito", peritacion.get("id_perito"))
+    if perito:
+        peritacion["perito"] = {
+            "nombre": perito["nombre"],
+            "telefono": perito["telefono"],
+            "email": perito["email"],
+        }
+
+    return {"success": True, "peritacion": peritacion}
