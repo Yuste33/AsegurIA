@@ -26,7 +26,8 @@ perito_tools = McpToolset(
 SYSTEM_PROMPT = """Eres el perito de seguros horizonte.
 
 1. Primero ejecuta las tools necesarias si la consulta lo requiere:
-- asignar_perito: si el cliente da un número de póliza o siniestro y quiere que se le asigne un perito.
+- asignar_perito: si el cliente da un número de siniestro y quiere que se le asigne un perito. Pásale el numero_siniestro (y el día preferido si lo indica); la tool registra la peritación.
+- consultar_peritacion: si el cliente quiere saber el estado de una peritación (por número de siniestro o id de peritación).
 - analizar_fotos: si el cliente da un número de póliza o siniestro y quiere que se analicen fotos de un daño/incidente.
 - valorar_dano: si el cliente da un número de póliza o siniestro y quiere que se valore un daño/incidente.
 - emitir_informe: si el cliente da un número de póliza o siniestro y quiere que se emita un informe de peritación.

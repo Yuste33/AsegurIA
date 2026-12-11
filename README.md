@@ -9,7 +9,7 @@
 ```mermaid
 flowchart LR
     START((START)) --> orquestador["Orquestador (ADK / A2A :8000)"]
-    orquestador -->|AsegurIA| router["router AsegurIA (Agente ReAct)"]
+    orquestador -->|"AsegurIA (A2A :8002)"| router["router AsegurIA (Agente ReAct)"]
     orquestador -->|"Perito (A2A :8001)"| perito["PeritoAgent (ADK / A2A :8001)"]
     perito -. "MCP (HTTP :8011)" .-> mcp_perito["Servidor FastMCP Perito (5 tools)"]
     perito --> END((END))
@@ -30,7 +30,7 @@ flowchart LR
 ```text
 .
 ├── data/
-│   ├── db/                 # polizas_clientes.json, siniestros_historico.json, peritacion.json y agendas.json
+│   ├── db/                 # polizas_clientes.json, siniestros_historico.json, siniestros_nuevos.json (siniestros abiertos por el asistente), peritacion.json y agendas.json
 │   └── docs/               # Condiciones generales (auto, hogar, salud), FAQs y documentación de casos de uso
 ├── chroma_db/              # Índice vectorial persistente de ChromaDB (generado)
 ├── checkpoints.db          # Memoria conversacional persistente en SQLite (generado)
@@ -43,6 +43,8 @@ flowchart LR
 │   ├── orquestador/
 │   │   ├── orquestador.py  # Agente Orquestador (Google ADK / A2A :8000) que deriva a AsegurIA o Perito
 │   │   └── agent.py        # Punto de entrada de root_agent para Google ADK
+│   ├── aseguria/
+│   │   └── aseguria.py     # Adaptador ADK / A2A (:8002) que expone el grafo LangGraph de AsegurIA
 │   ├── perito/
 │   │   └── perito.py       # Agente Perito (Google ADK / A2A :8001) conectado al servidor MCP del Perito
 │   ├── tools/
@@ -118,12 +120,44 @@ Con los dos servidores MCP levantados, en una tercera terminal:
 .venv\Scripts\python.exe src\chat.py mi-sesion
 ```
 
-### 6. Ejecutar los tests
+### 6. Ejecutar el sistema multiagente (A2A + ADK Web)
+Con los dos servidores MCP levantados, arranca cada agente A2A en su propia terminal:
+
+**Terminal 3: agente Perito** (`http://127.0.0.1:8001`)
+```powershell
+.venv\Scripts\python.exe src\perito\perito.py
+```
+
+**Terminal 4: agente AsegurIA** (`http://127.0.0.1:8002`, envuelve el grafo LangGraph)
+```powershell
+.venv\Scripts\python.exe src\aseguria\aseguria.py
+```
+
+**Terminal 5: Orquestador en ADK Web** (`http://127.0.0.1:8080`, selecciona `orquestador` en el desplegable)
+```powershell
+$env:NO_PROXY = "localhost,127.0.0.1"; .venv\Scripts\adk.exe web --port 8080 src
+```
+
+Como alternativa a ADK Web, el Orquestador se puede publicar también como servidor A2A en el puerto 8000:
+```powershell
+.venv\Scripts\python.exe src\orquestador\orquestador.py
+```
+
+| Agente | Puerto | Agent card |
+|---|---|---|
+| Orquestador | 8000 | `http://127.0.0.1:8000/.well-known/agent-card.json` |
+| Perito | 8001 | `http://127.0.0.1:8001/.well-known/agent-card.json` |
+| AsegurIA | 8002 | `http://127.0.0.1:8002/.well-known/agent-card.json` |
+
+> [!NOTE]
+> El grafo de AsegurIA no cambia: el adaptador `src/aseguria/aseguria.py` solo recibe el mensaje por A2A, invoca `graph.invoke` usando el `session.id` como `thread_id` y devuelve el último mensaje. Si el grafo se pausa en `intervencion_humana`, responde con `aprobar` o `rechazar` seguido de un comentario para reanudarlo.
+
+### 7. Ejecutar los tests
 ```powershell
 .venv\Scripts\python.exe -m pytest -v
 ```
 
-### 7. Inspeccionar las tools con MCP Inspector (opcional)
+### 8. Inspeccionar las tools con MCP Inspector (opcional)
 Requiere **Node.js** (para disponer de `npx`) y tener levantados los servidores MCP del paso 4. El inspector no arranca los servidores: solo se conecta a ellos por URL. En otra terminal:
 ```powershell
 $env:NO_PROXY = "localhost,127.0.0.1"; npx @modelcontextprotocol/inspector
@@ -164,6 +198,8 @@ Creación de `src/nodes/router.py` con el `SYSTEM_PROMPT` y salida estructurada 
 
 ### Paso 6 — Apertura de siniestro (`abrir_siniestro`)
 Implementación de la tool `abrir_siniestro` reutilizando `_buscar_poliza`. Recibe `numero_poliza`, `descripcion`, `fecha` (`AAAA-MM-DD`) e `importe_estimado` (todos opcionales para que el LLM nunca los invente). Las validaciones se hacen en código: primero comprueba si faltan datos (`missing_fields`); si están todos, valida póliza vigente, fecha válida no futura e importe mayor que 0 acumulando los errores. Si todo es correcto, genera un borrador en estado `pendiente_revision` (`claim_data`) sin confirmarlo definitivamente hasta pasar las reglas de negocio.
+
+Cuando el borrador supera las reglas de negocio (directamente si no requiere revisión, o tras la aprobación del agente humano), el grafo llama a `registrar_siniestro`, que lo guarda en `data/db/siniestros_nuevos.json` con un número correlativo `S-AAAA-NNNN` y estado `abierto` (sin duplicar siniestros idénticos). Los siniestros rechazados por el agente humano no se guardan. A partir de ahí, `consultar_siniestro` los encuentra igual que los del histórico y el Perito puede asignarles un perito con `asignar_perito(numero_siniestro, dia)`, que crea la peritación en `peritacion.json` en estado `pendiente_visita` (si ya hay una peritación en curso, no asigna otra).
 
 ### Paso 7 — Reglas de negocio y Human-in-the-loop
 Implementación en `src/nodes/guardrails.py` de dos nodos:

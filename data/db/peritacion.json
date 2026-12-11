@@ -58,21 +58,6 @@
     "importe_valorado": 350.0,
     "informe": "Rotura de luna cubierta por la garantía de lunas. Sustitución completa del parabrisas. Importe valorado: 350 €.",
     "notas": null
-  },
-  {
-    "id_peritacion": "PER-2026-0048",
-    "numero_siniestro": "S-2026-0098",
-    "id_perito": "P-003",
-    "estado": "pendiente_visita",
-    "fecha_asignacion": "2026-11-30",
-    "fecha_visita": "2026-12-05T10:00",
-    "fotos": [],
-    "danios_observados": null,
-    "elementos_danados": [],
-    "gravedad": null,
-    "importe_valorado": null,
-    "informe": null,
-    "notas": "El asegurado aportará fotos el día de la visita"
   }
 ]
 

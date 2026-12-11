@@ -29,14 +29,22 @@ class Clasificacion(BaseModel):
     )
 
 SYSTEM_PROMPT = """Eres el Orquestador de Seguros horizonte.
-Tu trabajo es determinar a qué agente (AsegurIA o Perito) se debe enviar la consulta del cliente, y devolver la clasificación (intent y product_type).
-Si la consulta requiere ejecutar alguna tool, debes invocar al agente correspondiente (AsegurIA o Perito) para que ejecute la tool y devuelva el resultado.
+Tu único trabajo es decidir a qué agente transferir la consulta del cliente:
+
+- PeritoAgent: asignar un perito, consultar el estado de una peritación, analizar fotos de un daño, valorar un daño o emitir un informe de peritación.
+- AsegurIAAgent: todo lo demás (coberturas, exclusiones, condiciones generales, FAQs, consulta de pólizas o siniestros, apertura de siniestros, saludos, quejas, mensajes incompletos y también consultas fuera del ámbito de seguros).
 
 Reglas:
-- No ocultes errores.
-- Si es fuera_dominio, hazselo saber al usuario y di que tu no cubres ese tipo de consultas.
-- Saludos, mensajes mixtos y consultas incompletas son siempre dentro_dominio.
+- Transfiere siempre la consulta a uno de los dos agentes; no respondas tú directamente.
+- En caso de duda, transfiere a AsegurIAAgent: él decide si la consulta está dentro o fuera de dominio.
+- No ocultes errores devueltos por los agentes.
 """
+
+aseguria_remoto = RemoteA2aAgent(
+    name="AsegurIAAgent",
+    description="AsegurIA de Seguros Horizonte: coberturas y exclusiones (RAG), consulta de pólizas y siniestros y apertura de nuevos siniestros.",
+    agent_card=f"http://127.0.0.1:8002{AGENT_CARD_WELL_KNOWN_PATH}",
+)
 
 perito_remoto = RemoteA2aAgent(
     name="PeritoAgent",
@@ -50,7 +58,7 @@ orquestador_agent = LlmAgent(
     name="Orquestador",
     description="Orquestador de Seguros Horizonte que deriva consultas al agente adecuado.",
     instruction=SYSTEM_PROMPT,
-    sub_agents=[perito_remoto]
+    sub_agents=[aseguria_remoto, perito_remoto]
 )
 
 root_agent = orquestador_agent

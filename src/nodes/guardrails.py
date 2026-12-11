@@ -9,6 +9,7 @@ if SRC_DIR not in sys.path:
 from langgraph.types import interrupt
 
 from state import AgentState
+from tools.tools import registrar_siniestro
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +74,16 @@ def reglas_negocio(state: AgentState) -> dict:
 
     requires_human = bool(motivos)
     logger.info("Reglas negocio -> requires_human=%s | motivos=%s", requires_human, motivos)
+
+    # Si no hace falta revisión humana, el siniestro validado se registra directamente
+    if not requires_human and _es_borrador_pendiente(claim_data):
+        return {"requires_human": False, "claim_data": registrar_siniestro(claim_data)}
     return {"requires_human": requires_human}
+
+
+def _es_borrador_pendiente(claim_data) -> bool:
+    """True si hay un borrador de siniestro validado que aún no tiene número asignado."""
+    return isinstance(claim_data, dict) and not claim_data.get("numero_siniestro")
 
 
 def intervencion_humana(state: AgentState) -> dict:
@@ -82,4 +92,10 @@ def intervencion_humana(state: AgentState) -> dict:
         "claim_data": state.get("claim_data"),
         "ultimo_mensaje": _extraer_texto_ultimo_mensaje(state),
     })
+
+    # Solo se registra el siniestro si el agente humano lo aprueba
+    claim_data = state.get("claim_data")
+    aprobado = isinstance(decision, dict) and decision.get("aprobado")
+    if aprobado and _es_borrador_pendiente(claim_data):
+        return {"human_decision": decision, "claim_data": registrar_siniestro(claim_data)}
     return {"human_decision": decision}

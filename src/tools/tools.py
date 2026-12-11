@@ -13,13 +13,43 @@ from pydantic import Field
 
 
 DB_DIR = pathlib.Path(__file__).resolve().parents[2] / "data" / "db"
+SINIESTROS_HISTORICO = "siniestros_historico.json"
+SINIESTROS_NUEVOS = "siniestros_nuevos.json"
+PERITACIONES = "peritacion.json"
 
 # Helper para no repetir código: abre un JSON y devuelve la lista
 def _cargar_json(nombre_fichero: str) -> list[dict]:
-    """Abre un JSON y devuelve la lista de registros"""
+    """Abre un JSON y devuelve la lista de registros (lista vacía si el fichero no existe)"""
 
-    with open(DB_DIR / nombre_fichero, "r", encoding="utf-8") as f:
+    ruta = DB_DIR / nombre_fichero
+    if not ruta.exists():
+        return []
+    with open(ruta, "r", encoding="utf-8") as f:
         return json.load(f)
+
+# Helper para persistir una lista de registros en un JSON
+def _guardar_json(nombre_fichero: str, registros: list[dict]) -> None:
+    """Guarda la lista de registros en un JSON (escritura atómica con fichero temporal)"""
+
+    ruta = DB_DIR / nombre_fichero
+    tmp = ruta.with_suffix(".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(registros, f, ensure_ascii=False, indent=2)
+    tmp.replace(ruta)
+
+# Helper para generar identificadores correlativos por año (ej. S-2026-0001, PER-2026-0001)
+def _siguiente_id(registros: list[dict], campo: str, prefijo: str) -> str:
+    base = f"{prefijo}-{date.today().year}-"
+    usados = [
+        int(r[campo][len(base):])
+        for r in registros
+        if str(r.get(campo, "")).startswith(base) and r[campo][len(base):].isdigit()
+    ]
+    return f"{base}{max(usados, default=0) + 1:04d}"
+
+def _todos_los_siniestros() -> list[dict]:
+    """Histórico + siniestros nuevos abiertos desde el asistente"""
+    return _cargar_json(SINIESTROS_HISTORICO) + _cargar_json(SINIESTROS_NUEVOS)
 
 # Helper genérico de búsqueda
 def _buscar(registros: list[dict], campo: str, valor: str) -> dict | None:
@@ -50,15 +80,14 @@ def consultar_poliza(numero_poliza: str) -> dict:
     return {"success": True, "data": poliza}
 
 def consultar_siniestro(numero_siniestro: str) -> dict:
-    """Consulta la información de un siniestro por su número."""
+    """Consulta la información de un siniestro por su número (histórico o abierto recientemente)."""
     
-    numero_siniestro = numero_siniestro.strip().upper()
+    numero_siniestro = (numero_siniestro or "").strip().upper()
     
     if not numero_siniestro:
         return {"success": False, "message": "Número de siniestro no proporcionado"}
     
-    siniestros = _cargar_json("siniestros_historico.json")
-    siniestro = _buscar(siniestros, "numero_siniestro", numero_siniestro)
+    siniestro = _buscar(_todos_los_siniestros(), "numero_siniestro", numero_siniestro)
     
     if not siniestro:
         return {"success": False, "message": "Siniestro no encontrado"}
@@ -179,26 +208,91 @@ def abrir_siniestro(
         },
     }
 
+# No es una tool: la llama el grafo cuando el borrador supera las reglas de negocio
+def registrar_siniestro(claim_data: dict) -> dict:
+    """Guarda definitivamente un siniestro validado en siniestros_nuevos.json.
+
+    Asigna un número correlativo (S-AAAA-NNNN) y lo deja en estado "abierto",
+    pendiente de asignar perito. Si ya existe un siniestro idéntico (misma póliza,
+    fecha, descripción e importe), lo devuelve sin duplicarlo.
+    """
+    nuevos = _cargar_json(SINIESTROS_NUEVOS)
+    clave = (
+        claim_data.get("numero_poliza"),
+        claim_data.get("fecha"),
+        claim_data.get("descripcion"),
+        float(claim_data.get("importe_estimado") or 0),
+    )
+    for existente in nuevos:
+        if (
+            existente.get("numero_poliza"),
+            existente.get("fecha"),
+            existente.get("descripcion"),
+            float(existente.get("importe_estimado") or 0),
+        ) == clave:
+            return existente
+
+    siniestro = {
+        "numero_siniestro": _siguiente_id(_todos_los_siniestros(), "numero_siniestro", "S"),
+        "numero_poliza": claim_data.get("numero_poliza"),
+        "producto": claim_data.get("producto"),
+        "fecha": claim_data.get("fecha"),
+        "descripcion": claim_data.get("descripcion"),
+        "importe_estimado": float(claim_data.get("importe_estimado") or 0),
+        "importe_pagado": None,
+        "estado": "abierto",
+        "fecha_apertura": date.today().isoformat(),
+    }
+    nuevos.append(siniestro)
+    _guardar_json(SINIESTROS_NUEVOS, nuevos)
+    return siniestro
+
 def asignar_perito(
-    siniestro: Annotated[dict, Field(description='Datos del siniestro; debe incluir "producto" ("auto", "hogar" o "salud").')],
+    numero_siniestro: Annotated[str | None, Field(description='Número del siniestro al que asignar el perito (ej. "S-5002" o "S-2026-0001").')] = None,
     dia: Annotated[
         Literal["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"] | None,
         Field(description="Opcional. Día de la semana en que el cliente prefiere la visita del perito."),
     ] = None,
 ) -> dict:
-    """Asigna un perito a un siniestro según su producto, consultando la agenda de peritos.
+    """Asigna un perito a un siniestro y registra la peritación en estado "pendiente_visita".
 
-    Devuelve el perito asignado con su nombre, teléfono, email y horario disponible.
+    Busca el siniestro (histórico o abierto recientemente), elige un perito de la
+    especialidad del producto consultando la agenda y guarda la nueva peritación.
     Si se indica un día, solo se asignan peritos con disponibilidad ese día; si no,
     se elige el perito de la especialidad con más horas disponibles a la semana.
+    Si el siniestro ya tiene una peritación en curso, no asigna otra.
 
     Args:
-        siniestro: Diccionario con los datos del siniestro (debe incluir "producto").
+        numero_siniestro: Número del siniestro (ej. "S-5002" o "S-2026-0001").
         dia: Opcional. Día de la semana preferido para la visita (sin tildes).
     """
-    producto = (siniestro or {}).get("producto")
+    if not numero_siniestro or not numero_siniestro.strip():
+        return {"success": False, "message": "Número de siniestro no proporcionado"}
+
+    numero_siniestro = numero_siniestro.strip().upper()
+    siniestro = _buscar(_todos_los_siniestros(), "numero_siniestro", numero_siniestro)
+    if not siniestro:
+        return {"success": False, "message": "Siniestro no encontrado"}
+
+    peritaciones = _cargar_json(PERITACIONES)
+    en_curso = [
+        p for p in peritaciones
+        if p.get("numero_siniestro") == numero_siniestro and p.get("estado") != "informe_emitido"
+    ]
+    if en_curso:
+        return {
+            "success": False,
+            "message": f"El siniestro ya tiene una peritación en curso ({en_curso[0]['id_peritacion']})",
+            "peritacion": en_curso[0],
+        }
+
+    # El histórico no guarda el producto: se obtiene de la póliza
+    producto = siniestro.get("producto")
     if not producto:
-        return {"success": False, "message": "El siniestro no tiene producto definido"}
+        poliza = _buscar_poliza(siniestro.get("numero_poliza") or "")
+        producto = poliza.get("producto") if poliza else None
+    if not producto:
+        return {"success": False, "message": "No se pudo determinar el producto del siniestro"}
 
     agendas = _cargar_json("agendas.json")
     candidatos = [p for p in agendas if p.get("especialidad") == producto]
@@ -217,8 +311,28 @@ def asignar_perito(
     # Se prioriza el perito con más horas disponibles a la semana
     perito = max(candidatos, key=_horas_semanales)
 
+    peritacion = {
+        "id_peritacion": _siguiente_id(peritaciones, "id_peritacion", "PER"),
+        "numero_siniestro": numero_siniestro,
+        "id_perito": perito["id_perito"],
+        "estado": "pendiente_visita",
+        "fecha_asignacion": date.today().isoformat(),
+        "fecha_visita": None,
+        "fotos": [],
+        "danios_observados": None,
+        "elementos_danados": [],
+        "gravedad": None,
+        "importe_valorado": None,
+        "informe": None,
+        "notas": f"Visita preferente el {dia}" if dia else None,
+    }
+    peritaciones.append(peritacion)
+    _guardar_json(PERITACIONES, peritaciones)
+
     return {
         "success": True,
+        "id_peritacion": peritacion["id_peritacion"],
+        "numero_siniestro": numero_siniestro,
         "perito": {
             "id_perito": perito["id_perito"],
             "nombre": perito["nombre"],
@@ -325,7 +439,7 @@ def consultar_peritacion(
             "message": "Indica el número de siniestro o el id de la peritación",
         }
 
-    peritaciones = _cargar_json("peritacion.json")
+    peritaciones = _cargar_json(PERITACIONES)
     if id_peritacion and id_peritacion.strip():
         encontradas = [
             p for p in peritaciones

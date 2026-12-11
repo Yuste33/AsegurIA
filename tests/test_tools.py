@@ -1,9 +1,35 @@
+import shutil
+
+import pytest
+
+import tools.tools as tools_mod
 from tools.tools import (
     abrir_siniestro,
+    asignar_perito,
     consulta_documentacion,
+    consultar_peritacion,
     consultar_poliza,
     consultar_siniestro,
+    registrar_siniestro,
 )
+
+
+@pytest.fixture
+def db_temporal(tmp_path, monkeypatch):
+    """Copia data/db a un directorio temporal para no modificar los JSON reales."""
+    destino = tmp_path / "db"
+    shutil.copytree(tools_mod.DB_DIR, destino)
+    monkeypatch.setattr(tools_mod, "DB_DIR", destino)
+    return destino
+
+
+BORRADOR_HOGAR = {
+    "numero_poliza": "P-10087",
+    "producto": "hogar",
+    "descripcion": "Rotura de tubería en la cocina",
+    "fecha": "2026-01-15",
+    "importe_estimado": 450.0,
+}
 
 
 # ---------- Casos existentes ----------
@@ -131,3 +157,68 @@ def test_abrir_siniestro_acumula_errores():
     )
     assert resultado["success"] is False
     assert len(resultado["errors"]) == 3
+
+
+# ----------- registrar_siniestro (persistencia en siniestros_nuevos.json) ----------
+
+def test_registrar_siniestro_guarda_y_se_puede_consultar(db_temporal):
+    siniestro = registrar_siniestro(BORRADOR_HOGAR)
+    assert siniestro["numero_siniestro"].startswith("S-")
+    assert siniestro["estado"] == "abierto"
+
+    consulta = consultar_siniestro(siniestro["numero_siniestro"])
+    assert consulta["success"] is True
+    assert consulta["data"]["numero_poliza"] == "P-10087"
+
+
+def test_registrar_siniestro_numeracion_correlativa_y_sin_duplicados(db_temporal):
+    primero = registrar_siniestro(BORRADOR_HOGAR)
+    repetido = registrar_siniestro(dict(BORRADOR_HOGAR))
+    segundo = registrar_siniestro({**BORRADOR_HOGAR, "importe_estimado": 800.0})
+
+    assert repetido["numero_siniestro"] == primero["numero_siniestro"]
+    n1 = int(primero["numero_siniestro"].rsplit("-", 1)[1])
+    n2 = int(segundo["numero_siniestro"].rsplit("-", 1)[1])
+    assert n2 == n1 + 1
+
+
+# ----------- asignar_perito ----------
+
+def test_asignar_perito_a_siniestro_nuevo(db_temporal):
+    siniestro = registrar_siniestro(BORRADOR_HOGAR)
+    resultado = asignar_perito(numero_siniestro=siniestro["numero_siniestro"])
+
+    assert resultado["success"] is True
+    assert resultado["perito"]["especialidad"] == "hogar"
+
+    peritacion = consultar_peritacion(numero_siniestro=siniestro["numero_siniestro"])
+    assert peritacion["success"] is True
+    assert peritacion["peritacion"]["estado"] == "pendiente_visita"
+    assert peritacion["peritacion"]["id_peritacion"] == resultado["id_peritacion"]
+
+
+def test_asignar_perito_no_duplica_peritacion_en_curso(db_temporal):
+    siniestro = registrar_siniestro(BORRADOR_HOGAR)
+    asignar_perito(numero_siniestro=siniestro["numero_siniestro"])
+    segundo = asignar_perito(numero_siniestro=siniestro["numero_siniestro"])
+    assert segundo["success"] is False
+    assert "en curso" in segundo["message"]
+
+
+def test_asignar_perito_siniestro_historico_por_dia(db_temporal):
+    # S-5005 (salud) no tiene peritación; el producto se obtiene de la póliza
+    resultado = asignar_perito(numero_siniestro="S-5005", dia="viernes")
+    assert resultado["success"] is True
+    assert resultado["perito"]["especialidad"] == "salud"
+    assert "viernes" in resultado["perito"]["horario"]
+
+
+def test_asignar_perito_siniestro_inexistente(db_temporal):
+    resultado = asignar_perito(numero_siniestro="S-0000")
+    assert resultado["success"] is False
+
+
+def test_peritaciones_apuntan_a_siniestros_existentes():
+    numeros = {s["numero_siniestro"] for s in tools_mod._todos_los_siniestros()}
+    for p in tools_mod._cargar_json(tools_mod.PERITACIONES):
+        assert p["numero_siniestro"] in numeros, p["id_peritacion"]

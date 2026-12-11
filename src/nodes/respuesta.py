@@ -31,7 +31,7 @@ Reglas estrictas:
 3. Si en `tool_results` hay resultados de `consultar_poliza` o `consultar_siniestro`, muestra solo los datos reales devueltos. Si `success` es False, informa del mensaje de error tal cual.
 4. Si `missing_fields` tiene campos, pide al cliente exactamente esos datos que faltan para poder abrir el siniestro (indica que la fecha va en formato AAAA-MM-DD y el importe en euros), sin asumir ningún valor.
 5. Si `error` tiene un mensaje de validación, explica qué debe corregir el cliente.
-6. Si hay `claim_data` y `requires_human` es False, confirma el resumen del borrador del siniestro preparado.
+6. Si hay `claim_data` con `numero_siniestro`, confirma que el siniestro ha quedado registrado con ese número y su resumen, e indica que el siguiente paso es la asignación de un perito. Si hay `claim_data` sin `numero_siniestro` (pendiente de revisión o rechazado), no menciones ningún número de siniestro.
 7. Si hay `human_decision`, comunica claramente la resolución del agente humano al cliente.
 """
 
@@ -122,9 +122,10 @@ def guardrails_salida(state: AgentState) -> dict:
             logger.info("Guardrail salida -> añadida cita de fuente faltante")
 
     # Verificar que no haya códigos P-xxxxx / S-xxxx inventados
-    codigos_en_respuesta = set(re.findall(r"\b[PS]-\d{3,}\b", texto.upper()))
+    codigos_en_respuesta = set(re.findall(r"\b[PS]-\d{3,}(?:-\d+)?\b", texto.upper()))
     if codigos_en_respuesta:
         fuente_permitida = json.dumps(tool_results, ensure_ascii=False).upper()
+        fuente_permitida += " " + json.dumps(state.get("claim_data") or {}, ensure_ascii=False).upper()
         for m in mensajes[:-1]:
             c = m.content if hasattr(m, "content") else (m.get("content", "") if isinstance(m, dict) else "")
             fuente_permitida += " " + str(c).upper()
