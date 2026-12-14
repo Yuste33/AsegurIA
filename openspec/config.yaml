@@ -3,7 +3,7 @@ skillsScope: project
 
 context: |
   Escribe todos los artefactos (proposal, specs, design y tasks) en español.
-  No modifiques ningún agente existente del proyecto; el Agente de Riesgo debe vivir en su propia carpeta (src/riesgo/) y consultar los ficheros de siniestros (data/db/siniestros_riesgo.json, data/db/siniestros_historico.json y data/db/siniestros_nuevos.json) exclusivamente en modo solo lectura.
+  El Agente de Riesgo vive en su propia carpeta (src/riesgo/), expone su servidor A2A en el puerto 8003 para integrarse en el Orquestador (src/orquestador/orquestador.py) sin alterar la lógica interna de AsegurIA ni del Perito, y consulta los ficheros de siniestros (data/db/siniestros_riesgo.json, data/db/siniestros_historico.json y data/db/siniestros_nuevos.json) exclusivamente en modo solo lectura.
   Las decisiones de riesgo deben tomarse exclusivamente mediante reglas deterministas y constantes en código (REGLAS, UMBRAL = 50), nunca delegadas al criterio del LLM ni codificadas en el prompt.
   El agente nunca debe afirmar que existe fraude confirmado: debe hablar siempre de "posible fraude" y recomendar "revisión manual".
   Las claves y secretos deben cargarse desde .env (ignorado por Git) y documentarse en .env.example.
@@ -19,4 +19,4 @@ rules:
     - Detalla el contrato de entrada y salida de la tool única evaluar_riesgo(numero_siniestro), las constantes REGLAS y UMBRAL = 50, el diseño del dataset de 9 siniestros y la convivencia de ADK Web con la exposición A2A en el puerto 8003.
   tasks:
     - Organiza las tareas de forma incremental y verificable (dataset, lógica determinista, agente ADK/A2A, .env.example, pruebas de las 7 HU y documentación en README).
-    - Incluye validación final de las 7 historias de usuario y verificación de que no se ha modificado ningún agente existente.
+    - Incluye validación final de las 7 historias de usuario, integración A2A en el Orquestador y verificación de que AsegurIA y Perito no han sido alterados.

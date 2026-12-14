@@ -16,6 +16,9 @@ truststore.inject_into_ssl()
 
 load_dotenv()
 
+if os.getenv("GEMINI_API_KEY") and not os.getenv("GOOGLE_API_KEY"):
+    os.environ["GOOGLE_API_KEY"] = os.environ["GEMINI_API_KEY"]
+
 PORT = 8000
 HOST = os.environ.get("AGENT_HOST", "127.0.0.1")
 
@@ -28,14 +31,15 @@ class Clasificacion(BaseModel):
         description="Producto mencionado o devuelto por una tool ('auto', 'hogar', 'salud'), o 'ninguno' si no aplica.",
     )
 
-SYSTEM_PROMPT = """Eres el Orquestador de Seguros horizonte.
+SYSTEM_PROMPT = """Eres el Orquestador de Seguros Horizonte.
 Tu único trabajo es decidir a qué agente transferir la consulta del cliente:
 
+- RiesgoAgent: evaluar el riesgo de un siniestro, comprobar si un siniestro es sospechoso o si presenta indicios de posible fraude (tanto si el usuario indica ya el número de siniestro como si pregunta si un siniestro es sospechoso/fraude sin dar el número todavía).
 - PeritoAgent: asignar un perito, consultar el estado de una peritación, analizar fotos de un daño, valorar un daño o emitir un informe de peritación.
-- AsegurIAAgent: todo lo demás (coberturas, exclusiones, condiciones generales, FAQs, consulta de pólizas o siniestros, apertura de siniestros, saludos, quejas, mensajes incompletos y también consultas fuera del ámbito de seguros).
+- AsegurIAAgent: todo lo demás (coberturas, exclusiones, condiciones generales, FAQs, consulta general de pólizas o del estado de un siniestro, apertura de siniestros, saludos, quejas, mensajes incompletos generales y también consultas fuera del ámbito de seguros).
 
 Reglas:
-- Transfiere siempre la consulta a uno de los dos agentes; no respondas tú directamente.
+- Transfiere siempre la consulta a uno de los tres agentes; no respondas tú directamente.
 - En caso de duda, transfiere a AsegurIAAgent: él decide si la consulta está dentro o fuera de dominio.
 - No ocultes errores devueltos por los agentes.
 """
@@ -52,13 +56,19 @@ perito_remoto = RemoteA2aAgent(
     agent_card=f"http://127.0.0.1:8001{AGENT_CARD_WELL_KNOWN_PATH}",
 )
 
+riesgo_remoto = RemoteA2aAgent(
+    name="RiesgoAgent",
+    description="Agente de Riesgo de Seguros Horizonte: evalúa mediante reglas deterministas si un siniestro es sospechoso o presenta indicios de posible fraude.",
+    agent_card=f"http://127.0.0.1:8003{AGENT_CARD_WELL_KNOWN_PATH}",
+)
+
 
 orquestador_agent = LlmAgent(
     model="gemini-3.5-flash-lite",
     name="Orquestador",
-    description="Orquestador de Seguros Horizonte que deriva consultas al agente adecuado.",
+    description="Orquestador de Seguros Horizonte que deriva consultas al agente adecuado (AsegurIA, Perito o Riesgo).",
     instruction=SYSTEM_PROMPT,
-    sub_agents=[aseguria_remoto, perito_remoto]
+    sub_agents=[aseguria_remoto, perito_remoto, riesgo_remoto]
 )
 
 root_agent = orquestador_agent

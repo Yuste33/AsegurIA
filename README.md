@@ -2,7 +2,7 @@
 
 **AsegurIA** es un asistente conversacional desarrollado con **LangGraph**, **LangChain**, **MCP (Model Context Protocol)**, **ChromaDB** y **Google Gemini** para la aseguradora ficticia *Seguros Horizonte*. Resuelve dudas sobre coberturas y exclusiones mediante RAG, consulta pólizas y siniestros reales, guía la apertura de nuevos siniestros a través de tools expuestas por un servidor **FastMCP**, aplica reglas de negocio con *human-in-the-loop* (`interrupt`) y mantiene memoria persistente entre turnos con SQLite.
 
-El repositorio incluye además el **Agente de Riesgo de Seguros Horizonte** (`src/riesgo/`), un agente independiente construido con **Google ADK** siguiendo un flujo *spec-driven* con **OpenSpec**, que evalúa de forma 100 % determinista si un siniestro es sospechoso de posible fraude.
+El repositorio incluye además el **Agente de Riesgo de Seguros Horizonte** (`src/riesgo/`), construido con **Google ADK** siguiendo un flujo *spec-driven* con **OpenSpec**, que evalúa de forma 100 % determinista si un siniestro es sospechoso de posible fraude y puede utilizarse tanto integrado en el **Orquestador** por A2A (`:8003`) como de forma independiente en ADK Web.
 
 ---
 
@@ -13,8 +13,11 @@ flowchart LR
     START((START)) --> orquestador["Orquestador (ADK / A2A :8000)"]
     orquestador -->|"AsegurIA (A2A :8002)"| router["router AsegurIA (Agente ReAct)"]
     orquestador -->|"Perito (A2A :8001)"| perito["PeritoAgent (ADK / A2A :8001)"]
+    orquestador -->|"Riesgo (A2A :8003)"| riesgo["RiesgoAgent (ADK / A2A :8003)"]
+    riesgo -. "Tool local (REGLAS, UMBRAL = 50)" .-> tool_riesgo["evaluar_riesgo (JSON riesgo + histórico + nuevos)"]
+    riesgo --> END((END))
     perito -. "MCP (HTTP :8011)" .-> mcp_perito["Servidor FastMCP Perito (5 tools)"]
-    perito --> END((END))
+    perito --> END
     router -. "MCP (HTTP :8010)" .-> mcp_aseguria["Servidor FastMCP AsegurIA (4 tools)"]
     router -->|dentro_dominio| reglas["reglas_negocio"]
     router -->|fuera_dominio| respuesta["respuesta"]
@@ -44,7 +47,7 @@ flowchart LR
 │   ├── graph.py            # Definición y compilación del grafo LangGraph
 │   ├── chat.py             # Chatbot interactivo por consola
 │   ├── orquestador/
-│   │   ├── orquestador.py  # Agente Orquestador (Google ADK / A2A :8000) que deriva a AsegurIA o Perito
+│   │   ├── orquestador.py  # Agente Orquestador (Google ADK / A2A :8000) que deriva a AsegurIA, Perito o Riesgo
 │   │   └── agent.py        # Punto de entrada de root_agent para Google ADK
 │   ├── aseguria/
 │   │   └── aseguria.py     # Adaptador ADK / A2A (:8002) que expone el grafo LangGraph de AsegurIA
@@ -144,7 +147,12 @@ Con los dos servidores MCP levantados, arranca cada agente A2A en su propia term
 .venv\Scripts\python.exe src\aseguria\aseguria.py
 ```
 
-**Terminal 5: Orquestador en ADK Web** (`http://127.0.0.1:8080`, selecciona `orquestador` en el desplegable)
+**Terminal 5: agente de Riesgo** (`http://127.0.0.1:8003`, evaluación determinista de siniestros)
+```powershell
+.venv\Scripts\python.exe src\riesgo\riesgo.py
+```
+
+**Terminal 6: Orquestador en ADK Web** (`http://127.0.0.1:8080`, selecciona `orquestador` en el desplegable)
 ```powershell
 $env:NO_PROXY = "localhost,127.0.0.1"; .venv\Scripts\adk.exe web --port 8080 src
 ```
@@ -159,6 +167,7 @@ Como alternativa a ADK Web, el Orquestador se puede publicar también como servi
 | Orquestador | 8000 | `http://127.0.0.1:8000/.well-known/agent-card.json` |
 | Perito | 8001 | `http://127.0.0.1:8001/.well-known/agent-card.json` |
 | AsegurIA | 8002 | `http://127.0.0.1:8002/.well-known/agent-card.json` |
+| Riesgo | 8003 | `http://127.0.0.1:8003/.well-known/agent-card.json` |
 
 > [!NOTE]
 > El grafo de AsegurIA no cambia: el adaptador `src/aseguria/aseguria.py` solo recibe el mensaje por A2A, invoca `graph.invoke` usando el `session.id` como `thread_id` y devuelve el último mensaje. Si el grafo se pausa en `intervencion_humana`, responde con `aprobar` o `rechazar` seguido de un comentario para reanudarlo.
@@ -190,8 +199,8 @@ El inspector solo mantiene una conexión activa a la vez; para cambiar de servid
 > Get-NetTCPConnection -State Listen -LocalPort 6274,6277 -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
 > ```
 
-### 9. Ejecutar el Agente de Riesgo en Web (independiente)
-El **Agente de Riesgo** (`src/riesgo/`) funciona de manera totalmente autónoma: **no necesitas levantar los servidores MCP ni ningún otro agente**.
+### 9. Ejecutar solo el Agente de Riesgo en Web (modo independiente)
+Además de usarlo a través del **Orquestador** (paso 6), puedes abrir el **Agente de Riesgo** (`src/riesgo/`) directamente en ADK Web sin levantar los servidores MCP ni los demás agentes:
 
 1. **Arranca ADK Web** en una terminal desde la raíz del proyecto:
    ```powershell
@@ -275,7 +284,7 @@ Las tools del asistente están desacopladas del grafo de LangGraph mediante **Mo
 
 ## Agente de Riesgo y especificaciones OpenSpec
 
-El **Agente de Riesgo** (`src/riesgo/`) se ha diseñado siguiendo el flujo *spec-driven* de **OpenSpec** (propuesta, especificaciones, diseño y tareas validadas antes de escribir código), sin modificar ningún agente existente.
+El **Agente de Riesgo** (`src/riesgo/`) se ha diseñado siguiendo el flujo *spec-driven* de **OpenSpec** (propuesta, especificaciones, diseño y tareas validadas antes de escribir código) y se integra en el **Orquestador** por A2A (`:8003`) sin alterar la lógica interna de AsegurIA ni del Perito.
 
 ### Reglas deterministas en código (`src/riesgo/reglas.py`)
 La decisión la toman exclusivamente constantes y lógica fija en Python (`REGLAS` y `UMBRAL = 50`) a través de la tool única `evaluar_riesgo(numero_siniestro)`, evaluando únicamente siniestros previos de la misma póliza y consultando en modo solo lectura las tres fuentes de datos (`data/db/siniestros_riesgo.json`, `data/db/siniestros_historico.json` y `data/db/siniestros_nuevos.json`). El LLM solo interpreta la consulta y redacta la explicación (hablando siempre de *posible fraude* y *revisión manual*, nunca de fraude confirmado).

@@ -7,7 +7,7 @@ Seguros Horizonte necesita evaluar si un siniestro presenta indicios de riesgo d
 ## What Changes
 
 ### En alcance
-- Crear el nuevo **Agente de Riesgo** en una carpeta propia (`src/riesgo/`) usando Google ADK (`LlmAgent` + Gemini), compatible con ADK Web (`root_agent`) y expuesto por A2A mediante `to_a2a` en el puerto `8003`.
+- Crear el nuevo **Agente de Riesgo** en una carpeta propia (`src/riesgo/`) usando Google ADK (`LlmAgent` + Gemini), ejecutable tanto de forma independiente en ADK Web (`root_agent`) como expuesto por A2A mediante `to_a2a` en el puerto `8003`, e integrarlo como subagente remoto (`RemoteA2aAgent`) dentro del **Orquestador** (`src/orquestador/orquestador.py`).
 - Implementar la tool única `evaluar_riesgo(numero_siniestro)` con docstring, basada en constantes en código (`REGLAS` y `UMBRAL = 50`), que consulta únicamente siniestros de la misma póliza con fecha estrictamente anterior al siniestro evaluado:
   - **R1 — Frecuencia (40 puntos):** 3 o más siniestros de la misma póliza en los 365 días anteriores.
   - **R2 — Importe alto (30 puntos):** importe declarado superior a 3.000 €.
@@ -17,10 +17,10 @@ Seguros Horizonte necesita evaluar si un siniestro presenta indicios de riesgo d
 - Añadir `.env.example` (manteniendo `.env` ignorado por Git), pruebas automatizadas para las 7 historias de usuario (HU1–HU7) y documentación de uso en `README.md`.
 
 ### Fuera de alcance
-- Modificar cualquier agente, grafo, servidor MCP o fichero de datos existente del repositorio.
+- Modificar la lógica interna de AsegurIA, del Perito, del grafo de LangGraph o de los servidores MCP existentes.
 - Afirmar que existe fraude confirmado (el agente solo puede hablar de «posible fraude» y recomendar «revisión manual»).
 - Permitir que el LLM decida el riesgo por criterio propio o alojar reglas/umbral en el prompt.
-- Modificar registros de siniestros, solicitar peritaciones, comunicarse con otros agentes o responder preguntas ajenas a la evaluación de riesgo de siniestros.
+- Modificar registros de siniestros, solicitar peritaciones o responder preguntas ajenas a la evaluación de riesgo de siniestros.
 
 ## Capabilities
 
@@ -33,8 +33,8 @@ Seguros Horizonte necesita evaluar si un siniestro presenta indicios de riesgo d
 
 ## Impact
 
-- **Código nuevo:** `src/riesgo/` (constantes y motor determinista de reglas, tool `evaluar_riesgo`, definición de `LlmAgent`, `agent.py` para ADK Web y arranque A2A en puerto `8003`).
-- **Datos nuevos:** `data/db/siniestros_riesgo.json` (solo lectura, 9 siniestros).
-- **Configuración, tests y documentación:** `.env.example`, suite de pruebas en `tests/` cubriendo HU1–HU7 y actualización de `README.md`.
+- **Código nuevo y actualizado:** `src/riesgo/` (constantes y motor determinista de reglas, tool `evaluar_riesgo`, definición de `LlmAgent`, `agent.py` para ADK Web y arranque A2A en puerto `8003`) y registro del subagente remoto `RiesgoAgent` (`:8003`) en `src/orquestador/orquestador.py`.
+- **Datos:** `data/db/siniestros_riesgo.json` nuevo (9 siniestros) y lectura en modo solo lectura de `siniestros_historico.json` y `siniestros_nuevos.json`.
+- **Configuración, tests y documentación:** `.env.example`, suite de pruebas en `tests/` cubriendo HU1–HU7, históricos, nuevos e integración con el Orquestador, y actualización del grafo Mermaid y guía en `README.md`.
 - **Dependencias:** se reutilizan las dependencias ya presentes en `requirements.txt` (Google ADK, `uvicorn`, `python-dotenv`, `truststore`, `pytest`).
-- **Agentes existentes:** sin modificaciones (`src/orquestador/`, `src/aseguria/`, `src/perito/`, `src/nodes/`, `src/tools/`, `src/mcp_server/`, `src/mcp_client/` permanecen intactos).
+- **Agentes especialistas existentes:** `src/aseguria/`, `src/perito/`, `src/nodes/`, `src/tools/`, `src/mcp_server/` y `src/mcp_client/` permanecen intactos.

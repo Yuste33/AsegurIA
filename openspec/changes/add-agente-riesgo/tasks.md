@@ -14,12 +14,12 @@
 
 - [x] 3.1 Crear `src/riesgo/riesgo.py` y `src/riesgo/agent.py` con `truststore.inject_into_ssl()`, carga de `.env`, `SYSTEM_PROMPT` sin reglas ni umbral (exigiendo «posible fraude» y «revisión manual», petición del número si falta y rechazo fuera de dominio), `LlmAgent` con la tool única `evaluar_riesgo`, `root_agent` para ADK Web y arranque A2A con `to_a2a` en el puerto `8003`; verificar la importación limpia de `src.riesgo.agent.root_agent` y que el prompt no contiene las constantes de reglas ni el umbral.
 - [x] 3.2 Crear `tests/test_riesgo_agente.py` con pruebas automatizadas de conversación para las 7 historias de usuario (HU1–HU7), incluyendo el flujo de dos turnos de HU6 y las comprobaciones de redacción («posible fraude», «revisión manual», ausencia de SÍ/NO en HU5 y rechazo en HU7); verificar con `.venv\Scripts\python.exe -m pytest tests/test_riesgo_agente.py -v`.
-- [x] 3.3 Actualizar `README.md` añadiendo una sección dedicada al Agente de Riesgo con los comandos de arranque (ADK Web y A2A en puerto `8003`), el comando de pruebas y la ruta del change y las specs de OpenSpec, y verificar que los comandos documentados coinciden con los módulos creados.
+- [x] 3.3 Integrar `RiesgoAgent` (`http://127.0.0.1:8003`) como `RemoteA2aAgent` en `src/orquestador/orquestador.py` y actualizar `README.md` (grafo Mermaid de arquitectura, sistema multiagente A2A y guía de ejecución independiente y orquestada), verificando que `Orquestador` registra los tres subagentes (`AsegurIAAgent`, `PeritoAgent`, `RiesgoAgent`).
 
 ## 4. Verificación integral
 
 - [x] 4.1 Ejecutar la suite de pruebas completa del Agente de Riesgo (`.venv\Scripts\python.exe -m pytest tests/test_riesgo_reglas.py tests/test_riesgo_agente.py -v`) y guardar evidencia verificable de las 7 historias de usuario (HU1–HU7).
-- [x] 4.2 Verificar con `git status` y `git diff` que ningún agente existente (`src/orquestador/`, `src/aseguria/`, `src/perito/`, `src/nodes/`, `src/tools/`, `src/mcp_server/`, `src/mcp_client/`) ni sus datos previos han sido modificados y que `data/db/siniestros_riesgo.json` no se altera tras las ejecuciones.
+- [x] 4.2 Verificar con `git status` y `git diff` que los agentes especialistas existentes (`src/aseguria/`, `src/perito/`, `src/nodes/`, `src/tools/`, `src/mcp_server/`, `src/mcp_client/`) y sus datos previos permanecen intactos y que los JSON de siniestros no se alteran tras las ejecuciones.
 
 ## Workflow follow-up
 

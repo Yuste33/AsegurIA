@@ -10,12 +10,12 @@ La restricción clave de diseño es mantener el Agente de Riesgo totalmente desa
 
 **Goals:**
 - Aislar el agente nuevo en `src/riesgo/` con motor determinista puro, tool única `evaluar_riesgo(numero_siniestro)` y agente ADK (`LlmAgent`).
-- Permitir ejecución directa con `adk web src` (`root_agent`) y exposición opcional por A2A en el puerto `8003` (`to_a2a`).
-- Proveer el dataset de solo lectura `data/db/siniestros_riesgo.json` (9 siniestros) alineado con el esquema de `data/db/siniestros_historico.json`.
+- Permitir tanto ejecución independiente con `adk web src` (`root_agent` en `riesgo`) como exposición por A2A en el puerto `8003` (`to_a2a`) integrada como `RemoteA2aAgent` dentro de `src/orquestador/orquestador.py`.
+- Proveer el dataset de solo lectura `data/db/siniestros_riesgo.json` (9 siniestros) y unificarlo en lectura con `siniestros_historico.json` y `siniestros_nuevos.json`.
 - Facilitar pruebas unitarias deterministas (sin LLM) y pruebas de aceptación de las 7 historias de usuario (HU1–HU7).
 
 **Non-Goals:**
-- Integrar el Agente de Riesgo en el Orquestador (`src/orquestador/`) ni exponerlo mediante los servidores FastMCP existentes.
+- Modificar la lógica interna de AsegurIA (`src/aseguria/`, `src/nodes/`) o del Perito (`src/perito/`) ni exponer `evaluar_riesgo` en los servidores FastMCP existentes.
 - Modificar registros JSON, persistir resultados de riesgo o disparar peritaciones.
 - Añadir dependencias externas nuevas fuera de `requirements.txt`.
 
@@ -135,10 +135,11 @@ El dataset `data/db/siniestros_riesgo.json` mantiene el esquema de `siniestros_h
 | `S-9301` | `P-9301` | `2025-01-20` | `danos_agua` | 1500.00 | Antecedente de `S-9302` (R3) |
 | `S-9302` | `P-9301` | `2025-04-12` | `danos_agua` | 4200.00 | **HU4:** SÍ, 50 pts (R2 + R3) |
 
-### 5. Convivencia ADK Web y A2A (`:8003`) + manejo de `.env`
-- `src/riesgo/riesgo.py` lee `GEMINI_MODEL` (por defecto `gemini-3.5-flash-lite`) y `GEMINI_API_KEY` (si Google ADK espera `GOOGLE_API_KEY`, se asegura compatibilidad asignando `GOOGLE_API_KEY` desde `GEMINI_API_KEY` cuando no esté definida, sin exponer claves).
-- `adk web src` carga `src/riesgo/agent.py` → `root_agent`.
-- `.venv\Scripts\python.exe src\riesgo\riesgo.py` levanta el servidor A2A en `http://127.0.0.1:8003` (`/.well-known/agent-card.json`) sin colisionar con los puertos `8000` (Orquestador), `8001` (Perito) ni `8002` (AsegurIA).
+### 5. Convivencia ADK Web, servidor A2A (`:8003`), integración en Orquestador y `.env`
+- `src/riesgo/riesgo.py` lee `GEMINI_MODEL` (por defecto `gemini-3.5-flash-lite`) y `GEMINI_API_KEY` (con fallback a `GOOGLE_API_KEY` mediante asignación segura sin exponer claves).
+- `adk web src` descubre `riesgo` directamente (`src/riesgo/__init__.py` y `src/riesgo/agent.py` → `root_agent`) para pruebas autónomas sin levantar otros procesos.
+- `.venv\Scripts\python.exe src\riesgo\riesgo.py` levanta el servidor A2A en `http://127.0.0.1:8003` (`/.well-known/agent-card.json`) sin colisionar con `8000` (Orquestador), `8001` (Perito) ni `8002` (AsegurIA).
+- `src/orquestador/orquestador.py` declara `riesgo_remoto = RemoteA2aAgent(name="RiesgoAgent", ..., agent_card="http://127.0.0.1:8003/.well-known/agent-card.json")`, lo añade a `sub_agents` y actualiza su `SYSTEM_PROMPT` para derivar a `RiesgoAgent` las consultas sobre sospecha o posible fraude de siniestros.
 - Se añade `.env.example` en la raíz con las variables de entorno de ejemplo sin valores reales.
 
 ### 6. Prompt del agente (sin reglas ni umbral)

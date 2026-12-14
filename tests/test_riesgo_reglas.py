@@ -191,3 +191,11 @@ def test_cruce_historico_y_nuevo_infiriendo_tipo():
     assert res["puntuacion"] == 50
     assert [m["codigo"] for m in res["motivos"]] == ["R2", "R3"]
 
+
+def test_orquestador_registra_subagente_riesgo():
+    from src.orquestador.orquestador import orquestador_agent
+
+    nombres = [sub.name for sub in orquestador_agent.sub_agents]
+    assert nombres == ["AsegurIAAgent", "PeritoAgent", "RiesgoAgent"]
+
+
