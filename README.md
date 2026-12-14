@@ -1,6 +1,8 @@
 # AsegurIA — Asistente Conversacional para Seguros Horizonte
 
-**AsegurIA** es un agente conversacional desarrollado con **LangGraph**, **LangChain**, **MCP (Model Context Protocol)**, **ChromaDB** y **Google Gemini** para la aseguradora ficticia *Seguros Horizonte*. Resuelve dudas sobre coberturas y exclusiones mediante RAG, consulta pólizas y siniestros reales, guía la apertura de nuevos siniestros a través de tools expuestas por un servidor **FastMCP**, aplica reglas de negocio con *human-in-the-loop* (`interrupt`) y mantiene memoria persistente entre turnos con SQLite.
+**AsegurIA** es un asistente conversacional desarrollado con **LangGraph**, **LangChain**, **MCP (Model Context Protocol)**, **ChromaDB** y **Google Gemini** para la aseguradora ficticia *Seguros Horizonte*. Resuelve dudas sobre coberturas y exclusiones mediante RAG, consulta pólizas y siniestros reales, guía la apertura de nuevos siniestros a través de tools expuestas por un servidor **FastMCP**, aplica reglas de negocio con *human-in-the-loop* (`interrupt`) y mantiene memoria persistente entre turnos con SQLite.
+
+El repositorio incluye además el **Agente de Riesgo de Seguros Horizonte** (`src/riesgo/`), un agente independiente construido con **Google ADK** siguiendo un flujo *spec-driven* con **OpenSpec**, que evalúa de forma 100 % determinista si un siniestro es sospechoso de posible fraude.
 
 ---
 
@@ -30,8 +32,9 @@ flowchart LR
 ```text
 .
 ├── data/
-│   ├── db/                 # polizas_clientes.json, siniestros_historico.json, siniestros_nuevos.json (siniestros abiertos por el asistente), peritacion.json y agendas.json
+│   ├── db/                 # polizas_clientes.json, siniestros_historico.json, siniestros_nuevos.json, peritacion.json, agendas.json y siniestros_riesgo.json (solo lectura)
 │   └── docs/               # Condiciones generales (auto, hogar, salud), FAQs y documentación de casos de uso
+├── openspec/               # Especificaciones y changes de OpenSpec (config.yaml, specs/, changes/)
 ├── chroma_db/              # Índice vectorial persistente de ChromaDB (generado)
 ├── checkpoints.db          # Memoria conversacional persistente en SQLite (generado)
 ├── src/
@@ -47,6 +50,11 @@ flowchart LR
 │   │   └── aseguria.py     # Adaptador ADK / A2A (:8002) que expone el grafo LangGraph de AsegurIA
 │   ├── perito/
 │   │   └── perito.py       # Agente Perito (Google ADK / A2A :8001) conectado al servidor MCP del Perito
+│   ├── riesgo/
+│   │   ├── __init__.py     # Registro del paquete para el cargador de Google ADK Web
+│   │   ├── agent.py        # Punto de entrada de root_agent para Google ADK Web
+│   │   ├── reglas.py       # Constantes deterministas (REGLAS, UMBRAL = 50) y tool evaluar_riesgo
+│   │   └── riesgo.py       # Definición de RiesgoAgent (Google ADK) y servidor A2A (:8003)
 │   ├── tools/
 │   │   └── tools.py        # Funciones puras de AsegurIA (pólizas, siniestros, RAG) y del Perito (peritaciones)
 │   ├── mcp_server/
@@ -58,8 +66,11 @@ flowchart LR
 │       ├── guardrails.py   # Reglas de negocio + intervención humana (interrupt)
 │       └── respuesta.py    # Generación de respuesta final + guardrails de salida
 ├── tests/
-│   ├── test_tools.py       # Tests unitarios de las tools
-│   └── test_casos_uso.py   # Validación end-to-end de las 7 historias de usuario
+│   ├── test_tools.py           # Tests unitarios de las tools
+│   ├── test_casos_uso.py       # Validación end-to-end de las 7 historias de usuario de AsegurIA
+│   ├── test_riesgo_reglas.py   # Tests unitarios del motor determinista del Agente de Riesgo
+│   └── test_riesgo_agente.py   # Validación end-to-end de las 7 historias de usuario del Agente de Riesgo
+├── .env.example            # Plantilla de variables de entorno sin claves reales
 ├── pytest.ini              # Configuración de pytest
 ├── README.md               # Documentación del proyecto y guía de uso
 └── requirements.txt
@@ -71,8 +82,8 @@ flowchart LR
 
 ### 1. Requisitos previos
 - **Python 3.11+**
-- **Node.js** *(opcional, necesario únicamente si se desea utilizar MCP Inspector)*
-- Clave de API de Google Gemini en un fichero `.env` en la raíz del proyecto (opcionalmente se puede sobrescribir el modelo con `GEMINI_MODEL`, por defecto `gemini-3.5-flash-lite`):
+- **Node.js** *(opcional, necesario únicamente para MCP Inspector o la CLI de OpenSpec)*
+- Clave de API de Google Gemini en un fichero `.env` en la raíz del proyecto (puedes partir de la plantilla `.env.example`; opcionalmente se puede sobrescribir el modelo con `GEMINI_MODEL`, por defecto `gemini-3.5-flash-lite`):
   ```env
   GEMINI_API_KEY=tu_clave_aqui
   # GEMINI_MODEL=gemini-3.5-flash-lite
@@ -154,6 +165,10 @@ Como alternativa a ADK Web, el Orquestador se puede publicar también como servi
 
 ### 7. Ejecutar los tests
 ```powershell
+# Tests del Agente de Riesgo (independientes; no requieren servidores MCP)
+.venv\Scripts\python.exe -m pytest tests/test_riesgo_reglas.py tests/test_riesgo_agente.py -v
+
+# Suite completa del proyecto (requiere los servidores MCP del paso 4 levantados)
 .venv\Scripts\python.exe -m pytest -v
 ```
 
@@ -175,11 +190,30 @@ El inspector solo mantiene una conexión activa a la vez; para cambiar de servid
 > Get-NetTCPConnection -State Listen -LocalPort 6274,6277 -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
 > ```
 
-### 9. Usar OpenSpec (opcional)
-Si utilizas `fnm` para gestionar Node.js y PowerShell no reconoce el comando `openspec`, inicializa `fnm` en la sesión (o añádelo a tu perfil `$PROFILE`):
+### 9. Ejecutar el Agente de Riesgo en Web (independiente)
+El **Agente de Riesgo** (`src/riesgo/`) funciona de manera totalmente autónoma: **no necesitas levantar los servidores MCP ni ningún otro agente**.
+
+1. **Arranca ADK Web** en una terminal desde la raíz del proyecto:
+   ```powershell
+   $env:NO_PROXY = "localhost,127.0.0.1"; .venv\Scripts\adk.exe web --port 8080 src
+   ```
+2. **Ábrelo en el navegador:**
+   - Entra en `http://127.0.0.1:8080`.
+   - En el desplegable **Select an agent** (arriba a la izquierda), selecciona **`riesgo`**.
+3. **Prueba consultas en el chat** (ejemplos de las 7 historias de usuario):
+   - `¿Es sospechoso el siniestro S-9004?` *(SÍ, 90 puntos: R1 + R2 + R3)*
+   - `¿Es sospechoso el S-9102?` *(NO, 0 puntos)*
+   - `¿El S-9201 es sospechoso?` *(NO, 30 puntos: R2)*
+   - `¿Es sospechoso el S-9302?` *(SÍ, 50 puntos: R2 + R3)*
+   - `¿Es sospechoso el S-0000?` *(No existe)*
+   - `¿Este siniestro es fraude?` y en el siguiente mensaje `S-9004` *(Pide el número y evalúa)*
+   - `¿Qué tiempo hará mañana?` *(Rechazo fuera de dominio)*
+
+**Alternativa — exponer como servidor A2A en el puerto `8003`:**
 ```powershell
-fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression
+.venv\Scripts\python.exe src\riesgo\riesgo.py
 ```
+Agent card disponible en `http://127.0.0.1:8003/.well-known/agent-card.json`.
 
 ---
 
@@ -234,3 +268,37 @@ Las tools del asistente están desacopladas del grafo de LangGraph mediante **Mo
 - **Definición de tools (`src/tools/tools.py`)**: funciones Python puras (sin acoplamiento a LangChain), lo que permite probarlas directamente en `tests/test_tools.py` y registrarlas de forma limpia en el servidor MCP.
 - **Servidores MCP (`src/mcp_server/mcp_server.py`)**: dos servidores **FastMCP** expuestos por transporte HTTP (*streamable HTTP*), uno por proceso: `"AsegurIA tools"` en el puerto 8010 (`consulta_documentacion`, `consultar_poliza`, `consultar_siniestro`, `abrir_siniestro`) y `"Perito tools"` en el puerto 8011 (`asignar_perito`, `analizar_fotos`, `valorar_dano`, `emitir_informe`, `consultar_peritacion`). Se elige cuál levantar con el argumento `perito`.
 - **Cliente MCP (`src/mcp_client/mcp_client.py`)**: encapsula `MultiServerMCPClient` (`langchain-mcp-adapters`), gestiona la conexión por HTTP y la caché de las tools de cada servidor (`_get_tools_mcp` para AsegurIA y `_get_tools_perito` para el Perito), instancia el agente ReAct por turno con `checkpointer=False` (para no heredar el `SqliteSaver` síncrono del grafo principal), normaliza las respuestas MCP en `extraer_resultado_tool` (incluyendo `structured_content` de FastMCP) y ofrece la fachada síncrona `invocar_agente_mcp` consumida por `src/nodes/router.py`.
+
+---
+
+## Agente de Riesgo y especificaciones OpenSpec
+
+El **Agente de Riesgo** (`src/riesgo/`) se ha diseñado siguiendo el flujo *spec-driven* de **OpenSpec** (propuesta, especificaciones, diseño y tareas validadas antes de escribir código), sin modificar ningún agente existente.
+
+### Reglas deterministas en código (`src/riesgo/reglas.py`)
+La decisión la toman exclusivamente constantes y lógica fija en Python (`REGLAS` y `UMBRAL = 50`) a través de la tool única `evaluar_riesgo(numero_siniestro)`, evaluando únicamente siniestros previos de la misma póliza sobre `data/db/siniestros_riesgo.json` (9 siniestros, solo lectura). El LLM solo interpreta la consulta y redacta la explicación (hablando siempre de *posible fraude* y *revisión manual*, nunca de fraude confirmado).
+
+| Regla | Condición | Puntos |
+|---|---|:---:|
+| **R1 — Frecuencia** | 3 o más siniestros de la misma póliza en los 365 días anteriores | 40 |
+| **R2 — Importe alto** | El importe declarado supera 3.000 € | 30 |
+| **R3 — Repetición** | Otro siniestro del mismo tipo en la misma póliza en los 180 días anteriores | 20 |
+
+*(Sospechoso = **SÍ** con **50 puntos o más**).*
+
+### Ubicación de artefactos y CLI de OpenSpec
+
+| Ruta | Contenido |
+|---|---|
+| `openspec/config.yaml` | Contexto y reglas de validación de artefactos del proyecto |
+| `openspec/changes/add-agente-riesgo/` | Change con `proposal.md`, `design.md`, `tasks.md` y deltas en `specs/` (`evaluacion-riesgo` y `atencion-consultas`) |
+| `openspec/changes/archive/` | Histórico de changes archivados tras completar `openspec archive` |
+| `openspec/specs/` | Especificaciones principales consolidadas del proyecto (`evaluacion-riesgo` y `atencion-consultas` tras archivar) |
+
+> [!TIP]
+> Si utilizas `fnm` para gestionar Node.js en Windows y PowerShell no reconoce el comando `openspec`, inicializa `fnm` en la sesión (o añádelo a tu perfil `$PROFILE`):
+> ```powershell
+> fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression
+> openspec status --change "add-agente-riesgo"
+> openspec validate --all --strict
+> ```

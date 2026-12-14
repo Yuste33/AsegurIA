@@ -1,0 +1,83 @@
+[
+  {
+    "numero_siniestro": "S-9001",
+    "numero_poliza": "P-9001",
+    "fecha": "2024-08-15",
+    "tipo": "lunas",
+    "descripcion": "Rotura de luna delantera por impacto de gravilla en autovía",
+    "importe_estimado": 400.00,
+    "estado": "cerrado_pagado"
+  },
+  {
+    "numero_siniestro": "S-9002",
+    "numero_poliza": "P-9001",
+    "fecha": "2024-11-20",
+    "tipo": "asistencia",
+    "descripcion": "Asistencia en carretera y remolque por avería mecánica",
+    "importe_estimado": 250.00,
+    "estado": "cerrado_pagado"
+  },
+  {
+    "numero_siniestro": "S-9003",
+    "numero_poliza": "P-9001",
+    "fecha": "2025-02-10",
+    "tipo": "danos_propios",
+    "descripcion": "Golpe lateral derecho en aparcamiento subterráneo",
+    "importe_estimado": 1200.00,
+    "estado": "cerrado_pagado"
+  },
+  {
+    "numero_siniestro": "S-9004",
+    "numero_poliza": "P-9001",
+    "fecha": "2025-05-10",
+    "tipo": "danos_propios",
+    "descripcion": "Colisión frontal con daños en carrocería y tren delantero",
+    "importe_estimado": 4500.00,
+    "estado": "en_revision"
+  },
+  {
+    "numero_siniestro": "S-9101",
+    "numero_poliza": "P-9101",
+    "fecha": "2024-06-01",
+    "tipo": "lunas",
+    "descripcion": "Impacto leve en cristal lateral izquierdo",
+    "importe_estimado": 300.00,
+    "estado": "cerrado_pagado"
+  },
+  {
+    "numero_siniestro": "S-9102",
+    "numero_poliza": "P-9101",
+    "fecha": "2025-03-15",
+    "tipo": "danos_agua",
+    "descripcion": "Fuga en latiguillo bajo el fregadero de la cocina",
+    "importe_estimado": 850.00,
+    "estado": "abierto"
+  },
+  {
+    "numero_siniestro": "S-9201",
+    "numero_poliza": "P-9201",
+    "fecha": "2025-04-05",
+    "tipo": "robo",
+    "descripcion": "Sustracción de equipo informático y bicicletas en trastero",
+    "importe_estimado": 3800.00,
+    "estado": "en_revision"
+  },
+  {
+    "numero_siniestro": "S-9301",
+    "numero_poliza": "P-9301",
+    "fecha": "2025-01-20",
+    "tipo": "danos_agua",
+    "descripcion": "Humedades en techo de baño por rotura de bajante",
+    "importe_estimado": 1500.00,
+    "estado": "cerrado_pagado"
+  },
+  {
+    "numero_siniestro": "S-9302",
+    "numero_poliza": "P-9301",
+    "fecha": "2025-04-12",
+    "tipo": "danos_agua",
+    "descripcion": "Inundación en salón y tarima por rotura de tubería general",
+    "importe_estimado": 4200.00,
+    "estado": "en_revision"
+  }
+]
