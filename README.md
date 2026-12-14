@@ -175,6 +175,12 @@ El inspector solo mantiene una conexión activa a la vez; para cambiar de servid
 > Get-NetTCPConnection -State Listen -LocalPort 6274,6277 -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
 > ```
 
+### 9. Usar OpenSpec (opcional)
+Si utilizas `fnm` para gestionar Node.js y PowerShell no reconoce el comando `openspec`, inicializa `fnm` en la sesión (o añádelo a tu perfil `$PROFILE`):
+```powershell
+fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression
+```
+
 ---
 
 ## Desarrollo paso a paso

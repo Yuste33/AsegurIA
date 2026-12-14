@@ -1,1 +1,13 @@
-[]
+[
+  {
+    "numero_siniestro": "S-2026-0001",
+    "numero_poliza": "P-10023",
+    "producto": "auto",
+    "fecha": "2025-03-03",
+    "descripcion": "choque el coche contra una cascada",
+    "importe_estimado": 1000.0,
+    "importe_pagado": null,
+    "estado": "abierto",
+    "fecha_apertura": "2026-12-11"
+  }
+]

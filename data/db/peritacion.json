@@ -6,9 +6,16 @@
     "estado": "informe_emitido",
     "fecha_asignacion": "2024-06-13",
     "fecha_visita": "2024-06-17T10:00",
-    "fotos": ["fotos/S-5001/frontal.jpg", "fotos/S-5001/lateral_izq.jpg"],
+    "fotos": [
+      "fotos/S-5001/frontal.jpg",
+      "fotos/S-5001/lateral_izq.jpg"
+    ],
     "danios_observados": "Abolladura en paragolpes delantero y aleta izquierda; faro izquierdo roto",
-    "elementos_danados": ["paragolpes delantero", "aleta delantera izquierda", "faro izquierdo"],
+    "elementos_danados": [
+      "paragolpes delantero",
+      "aleta delantera izquierda",
+      "faro izquierdo"
+    ],
     "gravedad": "moderada",
     "importe_valorado": 950.0,
     "informe": "Daños compatibles con colisión a baja velocidad en rotonda. Se recomienda reparación en taller concertado. Importe valorado: 950 €.",
@@ -21,9 +28,17 @@
     "estado": "pendiente_informe",
     "fecha_asignacion": "2024-09-04",
     "fecha_visita": "2024-09-06T09:30",
-    "fotos": ["fotos/S-5002/cocina_suelo.jpg", "fotos/S-5002/mueble_bajo.jpg", "fotos/S-5002/tuberia.jpg"],
+    "fotos": [
+      "fotos/S-5002/cocina_suelo.jpg",
+      "fotos/S-5002/mueble_bajo.jpg",
+      "fotos/S-5002/tuberia.jpg"
+    ],
     "danios_observados": "Suelo de tarima levantado en cocina y mueble bajo fregadero hinchado por humedad",
-    "elementos_danados": ["tarima cocina", "mueble bajo fregadero", "tubería de desagüe"],
+    "elementos_danados": [
+      "tarima cocina",
+      "mueble bajo fregadero",
+      "tubería de desagüe"
+    ],
     "gravedad": "moderada",
     "importe_valorado": 2300.0,
     "informe": null,
@@ -51,13 +66,31 @@
     "estado": "informe_emitido",
     "fecha_asignacion": "2023-12-06",
     "fecha_visita": "2023-12-07T11:00",
-    "fotos": ["fotos/S-5004/parabrisas.jpg"],
+    "fotos": [
+      "fotos/S-5004/parabrisas.jpg"
+    ],
     "danios_observados": "Impacto de piedra con grieta de 30 cm en el parabrisas",
-    "elementos_danados": ["parabrisas"],
+    "elementos_danados": [
+      "parabrisas"
+    ],
     "gravedad": "leve",
     "importe_valorado": 350.0,
     "informe": "Rotura de luna cubierta por la garantía de lunas. Sustitución completa del parabrisas. Importe valorado: 350 €.",
     "notas": null
+  },
+  {
+    "id_peritacion": "PER-2026-0001",
+    "numero_siniestro": "S-2026-0001",
+    "id_perito": "P-001",
+    "estado": "pendiente_visita",
+    "fecha_asignacion": "2026-12-11",
+    "fecha_visita": null,
+    "fotos": [],
+    "danios_observados": null,
+    "elementos_danados": [],
+    "gravedad": null,
+    "importe_valorado": null,
+    "informe": null,
+    "notas": null
   }
 ]
-

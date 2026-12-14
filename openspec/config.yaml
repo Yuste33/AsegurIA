@@ -1,0 +1,22 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  Escribe todos los artefactos (proposal, specs, design y tasks) en español.
+  No modifiques ningún agente existente del proyecto; el Agente de Riesgo debe vivir en su propia carpeta (src/riesgo/) y usar sus propios datos en modo solo lectura (data/db/siniestros_riesgo.json).
+  Las decisiones de riesgo deben tomarse exclusivamente mediante reglas deterministas y constantes en código (REGLAS, UMBRAL = 50), nunca delegadas al criterio del LLM ni codificadas en el prompt.
+  El agente nunca debe afirmar que existe fraude confirmado: debe hablar siempre de "posible fraude" y recomendar "revisión manual".
+  Las claves y secretos deben cargarse desde .env (ignorado por Git) y documentarse en .env.example.
+
+rules:
+  proposal:
+    - Indica de forma explícita qué entra en alcance y qué queda fuera de alcance.
+    - Identifica las capacidades afectadas y su relación con las historias de usuario (HU1-HU7).
+  specs:
+    - 'Usa el formato estricto del validador: encabezados "### Requirement:" con "SHALL" o "MUST" y escenarios "#### Scenario:" con al menos un "WHEN" y un "THEN".'
+    - Cubre todos los criterios de aceptación de las historias de usuario correspondientes sin omitir casos límite (puntuación exacta en el umbral, siniestro inexistente, dato faltante y fuera de dominio).
+  design:
+    - Detalla el contrato de entrada y salida de la tool única evaluar_riesgo(numero_siniestro), las constantes REGLAS y UMBRAL = 50, el diseño del dataset de 9 siniestros y la convivencia de ADK Web con la exposición A2A en el puerto 8003.
+  tasks:
+    - Organiza las tareas de forma incremental y verificable (dataset, lógica determinista, agente ADK/A2A, .env.example, pruebas de las 7 HU y documentación en README).
+    - Incluye validación final de las 7 historias de usuario y verificación de que no se ha modificado ningún agente existente.
