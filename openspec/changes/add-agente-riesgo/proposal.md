@@ -12,7 +12,7 @@ Seguros Horizonte necesita evaluar si un siniestro presenta indicios de riesgo d
   - **R1 — Frecuencia (40 puntos):** 3 o más siniestros de la misma póliza en los 365 días anteriores.
   - **R2 — Importe alto (30 puntos):** importe declarado superior a 3.000 €.
   - **R3 — Repetición (20 puntos):** otro siniestro del mismo tipo en la misma póliza en los 180 días anteriores.
-- Crear el fichero de datos propio en modo solo lectura `data/db/siniestros_riesgo.json` con 9 siniestros diseñados para cubrir exactamente las historias de usuario HU1–HU4.
+- Crear el fichero de datos propio en modo solo lectura `data/db/siniestros_riesgo.json` con 9 siniestros diseñados para cubrir exactamente las historias de usuario HU1–HU4, y consultar además en modo solo lectura `data/db/siniestros_historico.json` y `data/db/siniestros_nuevos.json` para poder evaluar tanto los siniestros de prueba como el histórico y los nuevos siniestros abiertos por AsegurIA.
 - Gestionar los casos de interacción conversacional: informar cuando un siniestro no existe sin emitir SÍ/NO ni inventar datos, solicitar el número de siniestro cuando falte y retomar la evaluación al recibirlo, y rechazar consultas fuera de dominio.
 - Añadir `.env.example` (manteniendo `.env` ignorado por Git), pruebas automatizadas para las 7 historias de usuario (HU1–HU7) y documentación de uso en `README.md`.
 

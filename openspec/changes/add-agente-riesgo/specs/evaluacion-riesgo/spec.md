@@ -32,6 +32,13 @@ El sistema SHALL clasificar un siniestro como sospechoso (SÍ) cuando la puntuac
 - **WHEN** existen en los datos otros siniestros de distinta póliza o con fecha igual o posterior al siniestro evaluado
 - **THEN** el sistema los excluye al computar las ventanas temporales de 365 días (R1) y 180 días (R3)
 
+### Requirement: Consulta unificada en solo lectura de fuentes de siniestros
+El sistema SHALL poder evaluar siniestros procedentes tanto del conjunto específico de riesgo (`siniestros_riesgo.json`) como del histórico general (`siniestros_historico.json`) y de los siniestros nuevos abiertos (`siniestros_nuevos.json`), unificando el histórico previo de la póliza en modo solo lectura y normalizando la tipología cuando un siniestro nuevo carezca del campo `tipo`.
+
+#### Scenario: Evaluacion de siniestros historicos y nuevos de la misma poliza
+- **WHEN** el usuario consulta por un siniestro registrado en `siniestros_historico.json` (como `S-5003`) o en `siniestros_nuevos.json` (como `S-2026-0001`)
+- **THEN** el sistema localiza el siniestro, cruza en solo lectura los antecedentes previos de su misma póliza entre las tres fuentes y devuelve el veredicto SÍ/NO, la puntuación y las reglas cumplidas
+
 ### Requirement: Redaccion cautelosa y solo lectura
 Cuando un siniestro resulte sospechoso, el sistema MUST expresar el resultado en términos de «posible fraude» y recomendar «revisión manual», sin afirmar fraude confirmado y sin modificar los registros de siniestros ni invocar otros agentes o peritaciones.
 

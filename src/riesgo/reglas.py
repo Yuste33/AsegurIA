@@ -12,7 +12,13 @@ from datetime import date
 from typing import Any
 
 ROOT_DIR = pathlib.Path(__file__).resolve().parents[2]
-RUTA_DATOS = ROOT_DIR / "data" / "db" / "siniestros_riesgo.json"
+DB_DIR = ROOT_DIR / "data" / "db"
+RUTA_DATOS = DB_DIR / "siniestros_riesgo.json"
+RUTAS_DATOS: tuple[pathlib.Path, ...] = (
+    DB_DIR / "siniestros_riesgo.json",
+    DB_DIR / "siniestros_historico.json",
+    DB_DIR / "siniestros_nuevos.json",
+)
 
 UMBRAL = 50
 
@@ -38,12 +44,70 @@ REGLAS: dict[str, dict[str, Any]] = {
     },
 }
 
+_PALABRAS_CLAVE_TIPO: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("lunas", ("luna", "parabrisas", "cristal")),
+    ("robo", ("robo", "sustraccion", "hurto")),
+    (
+        "danos_agua",
+        ("agua", "tuberia", "fuga", "inundacion", "humedad", "bajante", "latiguillo", "grifo"),
+    ),
+    ("asistencia", ("asistencia", "grua", "remolque", "averia")),
+    ("urgencias", ("urgencia", "fractura", "hospital", "medic", "quirurg", "cirugia")),
+    ("danos_propios", ("colision", "choque", "golpe", "roce", "impacto", "accidente")),
+)
 
-def _cargar_siniestros(ruta: pathlib.Path | None = None) -> list[dict[str, Any]]:
-    """Carga el conjunto de siniestros de riesgo en modo solo lectura."""
-    origen = ruta or RUTA_DATOS
-    with origen.open("r", encoding="utf-8") as fichero:
-        return json.load(fichero)
+
+def _sin_tildes(texto: str) -> str:
+    return (
+        texto.lower()
+        .replace("á", "a")
+        .replace("é", "e")
+        .replace("í", "i")
+        .replace("ó", "o")
+        .replace("ú", "u")
+    )
+
+
+def _obtener_tipo(siniestro: dict[str, Any]) -> str | None:
+    """Devuelve el tipo canónico del siniestro (usa 'tipo' o lo infiere en siniestros nuevos)."""
+    tipo = siniestro.get("tipo")
+    if tipo and str(tipo).strip():
+        return str(tipo).strip().lower()
+
+    descripcion = _sin_tildes(str(siniestro.get("descripcion") or ""))
+    if descripcion:
+        for categoria, palabras in _PALABRAS_CLAVE_TIPO:
+            if any(p in descripcion for p in palabras):
+                return categoria
+
+    producto = siniestro.get("producto")
+    if producto and str(producto).strip():
+        return str(producto).strip().lower()
+    return None
+
+
+def _cargar_siniestros(
+    rutas: tuple[pathlib.Path, ...] | None = None,
+) -> list[dict[str, Any]]:
+    """Carga en modo solo lectura los siniestros de riesgo, históricos y nuevos."""
+    origenes = rutas or RUTAS_DATOS
+    unificados: list[dict[str, Any]] = []
+    vistos: set[str] = set()
+
+    for ruta in origenes:
+        if not ruta.exists():
+            continue
+        with ruta.open("r", encoding="utf-8") as fichero:
+            registros = json.load(fichero)
+        for registro in registros:
+            codigo = str(registro.get("numero_siniestro", "")).strip().upper()
+            if codigo and codigo not in vistos:
+                vistos.add(codigo)
+                copia = dict(registro)
+                copia.setdefault("_origen", ruta.name)
+                unificados.append(copia)
+
+    return unificados
 
 
 def _formatear_euros(importe: float) -> str:
@@ -75,7 +139,7 @@ def _evaluar_en_registros(
 
     poliza = siniestro["numero_poliza"]
     fecha_actual = date.fromisoformat(siniestro["fecha"])
-    tipo_actual = siniestro["tipo"]
+    tipo_actual = _obtener_tipo(siniestro)
     importe_actual = float(siniestro["importe_estimado"])
 
     # Solo se comparan siniestros de la misma póliza con fecha estrictamente anterior
@@ -129,12 +193,16 @@ def _evaluar_en_registros(
 
     # R3 — Repetición
     regla_r3 = REGLAS["R3"]
-    previos_mismo_tipo_180 = [
-        h
-        for h in previos_poliza
-        if h["tipo"] == tipo_actual
-        and 0 < (fecha_actual - date.fromisoformat(h["fecha"])).days <= regla_r3["ventana_dias"]
-    ]
+    previos_mismo_tipo_180 = (
+        [
+            h
+            for h in previos_poliza
+            if _obtener_tipo(h) == tipo_actual
+            and 0 < (fecha_actual - date.fromisoformat(h["fecha"])).days <= regla_r3["ventana_dias"]
+        ]
+        if tipo_actual is not None
+        else []
+    )
     if previos_mismo_tipo_180:
         puntuacion += regla_r3["puntos"]
         motivos.append(
@@ -150,7 +218,7 @@ def _evaluar_en_registros(
         )
 
     sospechoso = puntuacion >= UMBRAL
-    return {
+    resultado: dict[str, Any] = {
         "encontrado": True,
         "numero_siniestro": codigo,
         "numero_poliza": poliza,
@@ -160,25 +228,30 @@ def _evaluar_en_registros(
         "umbral": UMBRAL,
         "motivos": motivos,
     }
+    if siniestro.get("_origen"):
+        resultado["origen"] = siniestro["_origen"]
+    return resultado
 
 
 def evaluar_riesgo(numero_siniestro: str) -> dict[str, Any]:
     """Evalúa el riesgo de un siniestro usando reglas deterministas en código.
 
-    Consulta el fichero de solo lectura ``data/db/siniestros_riesgo.json``,
-    comprueba el siniestro y el histórico previo de su póliza, y calcula si es
-    sospechoso de posible fraude junto con su puntuación y los motivos.
+    Consulta en modo solo lectura los siniestros de riesgo, históricos y nuevos
+    (``siniestros_riesgo.json``, ``siniestros_historico.json`` y
+    ``siniestros_nuevos.json``), comprueba el siniestro y el histórico previo de
+    su misma póliza, y calcula si es sospechoso de posible fraude junto con su
+    puntuación y los motivos.
 
     Args:
         numero_siniestro: Identificador del siniestro a evaluar (por ejemplo,
-            ``"S-9004"``).
+            ``"S-9004"``, ``"S-5003"`` o ``"S-2026-0001"``).
 
     Returns:
         Diccionario con el resultado de la evaluación:
         - Si existe: ``encontrado=True``, ``numero_siniestro``, ``numero_poliza``,
           ``sospechoso`` (bool), ``veredicto`` (``"SÍ"`` o ``"NO"``),
-          ``puntuacion`` (int), ``umbral`` (int) y ``motivos`` (lista de reglas
-          cumplidas con código, nombre, puntos y detalle).
+          ``puntuacion`` (int), ``umbral`` (int), ``motivos`` (lista de reglas
+          cumplidas con código, nombre, puntos y detalle) y ``origen``.
         - Si no existe o el identificador está vacío: ``encontrado=False`` y
           ``error`` descriptivo, sin ``sospechoso`` ni ``puntuacion``.
     """

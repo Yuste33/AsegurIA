@@ -23,7 +23,7 @@ La restricción clave de diseño es mantener el Agente de Riesgo totalmente desa
 
 ### 1. Estructura de módulos en `src/riesgo/`
 Se organiza el paquete en tres archivos con responsabilidades separadas:
-- `src/riesgo/reglas.py`: lectura de solo lectura de `data/db/siniestros_riesgo.json`, constantes `UMBRAL` y `REGLAS`, lógica pura de cálculo temporal y la tool `evaluar_riesgo(numero_siniestro: str) -> dict`.
+- `src/riesgo/reglas.py`: lectura unificada en modo solo lectura de `data/db/siniestros_riesgo.json`, `data/db/siniestros_historico.json` y `data/db/siniestros_nuevos.json`, constantes `UMBRAL` y `REGLAS`, normalización de tipología para registros nuevos sin campo `tipo`, lógica pura de cálculo temporal y la tool `evaluar_riesgo(numero_siniestro: str) -> dict`.
 - `src/riesgo/riesgo.py`: inicialización SSL (`truststore.inject_into_ssl()`), carga de `.env`, `SYSTEM_PROMPT`, instancia `riesgo_agent` (`LlmAgent` con `tools=[evaluar_riesgo]`), alias `root_agent` y arranque A2A en `PORT = 8003` mediante `to_a2a`.
 - `src/riesgo/agent.py`: expone `root_agent` (igual que `src/orquestador/agent.py`) para que `adk web src` descubra el agente `riesgo` automáticamente.
 - `src/riesgo/__init__.py`: marca el paquete Python.
@@ -113,8 +113,15 @@ La tool incluye docstring completo para que ADK/Gemini conozca cuándo invocarla
 
 Devolver `"encontrado": false` sin campos `sospechoso` ni `puntuacion` evita que el LLM interprete un error como veredicto `NO` (HU5).
 
-### 4. Diseño del dataset `data/db/siniestros_riesgo.json` (9 siniestros, solo lectura)
-Mantiene el esquema de `siniestros_historico.json` (`numero_siniestro`, `numero_poliza`, `fecha`, `tipo`, `descripcion`, `importe_estimado`, `estado`):
+### 4. Fuentes de datos unificadas en solo lectura y dataset `siniestros_riesgo.json`
+El motor carga y unifica en memoria (solo lectura, deduplicando por `numero_siniestro` en este orden de prioridad):
+1. `data/db/siniestros_riesgo.json` (9 siniestros propios para HU1–HU4).
+2. `data/db/siniestros_historico.json` (histórico general de pólizas como `S-5001`..`S-5005`).
+3. `data/db/siniestros_nuevos.json` (siniestros abiertos desde AsegurIA, ej. `S-2026-0001`).
+
+Como los registros creados en `siniestros_nuevos.json` por AsegurIA almacenan `producto` y `descripcion` pero no incluyen el campo `tipo`, se aplica un helper determinista `_obtener_tipo(registro)`: si existe `tipo`, lo usa tal cual; si falta, infiere la categoría canónica (`lunas`, `robo`, `danos_agua`, `danos_propios`, `asistencia`, `urgencias`) a partir de palabras clave de `descripcion`, con fallback a `producto`.
+
+El dataset `data/db/siniestros_riesgo.json` mantiene el esquema de `siniestros_historico.json` (`numero_siniestro`, `numero_poliza`, `fecha`, `tipo`, `descripcion`, `importe_estimado`, `estado`):
 
 | Siniestro | Póliza | Fecha | Tipo | Importe (€) | Caso cubierto |
 | :--- | :--- | :--- | :--- | :---: | :--- |

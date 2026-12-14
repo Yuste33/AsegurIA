@@ -3,7 +3,7 @@ skillsScope: project
 
 context: |
   Escribe todos los artefactos (proposal, specs, design y tasks) en español.
-  No modifiques ningún agente existente del proyecto; el Agente de Riesgo debe vivir en su propia carpeta (src/riesgo/) y usar sus propios datos en modo solo lectura (data/db/siniestros_riesgo.json).
+  No modifiques ningún agente existente del proyecto; el Agente de Riesgo debe vivir en su propia carpeta (src/riesgo/) y consultar los ficheros de siniestros (data/db/siniestros_riesgo.json, data/db/siniestros_historico.json y data/db/siniestros_nuevos.json) exclusivamente en modo solo lectura.
   Las decisiones de riesgo deben tomarse exclusivamente mediante reglas deterministas y constantes en código (REGLAS, UMBRAL = 50), nunca delegadas al criterio del LLM ni codificadas en el prompt.
   El agente nunca debe afirmar que existe fraude confirmado: debe hablar siempre de "posible fraude" y recomendar "revisión manual".
   Las claves y secretos deben cargarse desde .env (ignorado por Git) y documentarse en .env.example.

@@ -205,6 +205,8 @@ El **Agente de Riesgo** (`src/riesgo/`) funciona de manera totalmente autónoma:
    - `¿Es sospechoso el S-9102?` *(NO, 0 puntos)*
    - `¿El S-9201 es sospechoso?` *(NO, 30 puntos: R2)*
    - `¿Es sospechoso el S-9302?` *(SÍ, 50 puntos: R2 + R3)*
+   - `¿Es sospechoso el S-5003?` *(Histórico — NO, 30 puntos: R2)*
+   - `¿Es sospechoso el S-2026-0001?` *(Siniestro nuevo abierto en AsegurIA — NO, 0 puntos)*
    - `¿Es sospechoso el S-0000?` *(No existe)*
    - `¿Este siniestro es fraude?` y en el siguiente mensaje `S-9004` *(Pide el número y evalúa)*
    - `¿Qué tiempo hará mañana?` *(Rechazo fuera de dominio)*
@@ -276,7 +278,7 @@ Las tools del asistente están desacopladas del grafo de LangGraph mediante **Mo
 El **Agente de Riesgo** (`src/riesgo/`) se ha diseñado siguiendo el flujo *spec-driven* de **OpenSpec** (propuesta, especificaciones, diseño y tareas validadas antes de escribir código), sin modificar ningún agente existente.
 
 ### Reglas deterministas en código (`src/riesgo/reglas.py`)
-La decisión la toman exclusivamente constantes y lógica fija en Python (`REGLAS` y `UMBRAL = 50`) a través de la tool única `evaluar_riesgo(numero_siniestro)`, evaluando únicamente siniestros previos de la misma póliza sobre `data/db/siniestros_riesgo.json` (9 siniestros, solo lectura). El LLM solo interpreta la consulta y redacta la explicación (hablando siempre de *posible fraude* y *revisión manual*, nunca de fraude confirmado).
+La decisión la toman exclusivamente constantes y lógica fija en Python (`REGLAS` y `UMBRAL = 50`) a través de la tool única `evaluar_riesgo(numero_siniestro)`, evaluando únicamente siniestros previos de la misma póliza y consultando en modo solo lectura las tres fuentes de datos (`data/db/siniestros_riesgo.json`, `data/db/siniestros_historico.json` y `data/db/siniestros_nuevos.json`). El LLM solo interpreta la consulta y redacta la explicación (hablando siempre de *posible fraude* y *revisión manual*, nunca de fraude confirmado).
 
 | Regla | Condición | Puntos |
 |---|---|:---:|

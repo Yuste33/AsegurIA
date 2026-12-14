@@ -7,8 +7,8 @@
 
 ## 2. Motor determinista de reglas y tool `evaluar_riesgo`
 
-- [x] 2.1 Crear `src/riesgo/__init__.py` y `src/riesgo/reglas.py` con las constantes `UMBRAL = 50` y `REGLAS` (`R1`, `R2`, `R3`) y la función tool `evaluar_riesgo(numero_siniestro: str) -> dict` con docstring, filtrando exclusivamente siniestros previos de la misma póliza y devolviendo `encontrado: False` con mensaje de error si no existe.
-- [x] 2.2 Crear `tests/test_riesgo_reglas.py` cubriendo `evaluar_riesgo` para `S-9004` (SÍ, 90 pts, R1+R2+R3), `S-9102` (NO, 0 pts), `S-9201` (NO, 30 pts, R2), `S-9302` (SÍ, 50 pts, R2+R3), `S-0000` (inexistente), entrada vacía y exclusión de siniestros posteriores o de otra póliza; verificar con `.venv\Scripts\python.exe -m pytest tests/test_riesgo_reglas.py -v`.
+- [x] 2.1 Crear `src/riesgo/__init__.py` y `src/riesgo/reglas.py` con las constantes `UMBRAL = 50` y `REGLAS` (`R1`, `R2`, `R3`) y la función tool `evaluar_riesgo(numero_siniestro: str) -> dict` con docstring, unificando en solo lectura `siniestros_riesgo.json`, `siniestros_historico.json` y `siniestros_nuevos.json`, filtrando exclusivamente siniestros previos de la misma póliza y devolviendo `encontrado: False` con mensaje de error si no existe.
+- [x] 2.2 Crear `tests/test_riesgo_reglas.py` cubriendo `evaluar_riesgo` para `S-9004` (SÍ, 90 pts, R1+R2+R3), `S-9102` (NO, 0 pts), `S-9201` (NO, 30 pts, R2), `S-9302` (SÍ, 50 pts, R2+R3), siniestros de `siniestros_historico.json` y `siniestros_nuevos.json` (incluyendo registros sin campo `tipo`), `S-0000` (inexistente), entrada vacía y exclusión de siniestros posteriores o de otra póliza; verificar con `.venv\Scripts\python.exe -m pytest tests/test_riesgo_reglas.py -v`.
 
 ## 3. Agente de Riesgo (Google ADK y exposición A2A)
 
