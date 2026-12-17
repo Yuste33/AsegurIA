@@ -1,19 +1,8 @@
-"""Experimento A/B de AsegurIA sobre el dataset 'aseguria-golden' en Langfuse.
-
-Compara dos variantes del prompt de respuesta:
-- Variante A: formato fijo con apartados (Resumen, Detalle y Siguiente paso).
-- Variante B: respuesta breve y natural, sin apartados.
-
-Uso:
-    python evals/experimento_ab.py          # Ejecuta A y B secuencialmente
-    python evals/experimento_ab.py A        # Ejecuta solo la variante A
-    python evals/experimento_ab.py B        # Ejecuta solo la variante B
-"""
+import asyncio
 import json
 import os
 import pathlib
 import sys
-import time
 from datetime import datetime
 from typing import Any
 
@@ -75,7 +64,7 @@ def crear_task(variante: str, run_tag: str):
     """Devuelve la función `task` para `dataset.run_experiment` con la variante indicada."""
     model_name = os.getenv("GEMINI_MODEL", DEFAULT_MODEL)
 
-    def task(*, item: Any, **kwargs: Any) -> dict[str, Any]:
+    async def task(*, item: Any, **kwargs: Any) -> dict[str, Any]:
         item_id = getattr(item, "id", None) or (item.get("id") if isinstance(item, dict) else "caso")
         input_data = getattr(item, "input", None) if not isinstance(item, dict) else item.get("input")
         pregunta = _extraer_pregunta(input_data)
@@ -94,9 +83,12 @@ def crear_task(variante: str, run_tag: str):
             },
         }
 
-        resultado = graph.invoke(
+        # graph.invoke es síncrono y usa asyncio.run internamente en mcp_client:
+        # se ejecuta en un hilo aparte (asyncio.to_thread conserva contextvars de Langfuse)
+        resultado = await asyncio.to_thread(
+            graph.invoke,
             {"messages": [{"role": "user", "content": pregunta}]},
-            config=config,
+            config,
         )
 
         interrumpido = bool(resultado.get("__interrupt__"))
@@ -119,7 +111,7 @@ def crear_task(variante: str, run_tag: str):
         }
 
         # Pausa entre casos para no superar el límite de 15 req/min de Gemini gratuito
-        time.sleep(PAUSA_ENTRE_CASOS_SEG)
+        await asyncio.sleep(PAUSA_ENTRE_CASOS_SEG)
         return salida
 
     return task

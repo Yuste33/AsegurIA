@@ -1,4 +1,3 @@
-"""Paso 8 — Nodo de respuesta final consistente y guardrails de salida."""
 import json
 import logging
 import os

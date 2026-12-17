@@ -35,8 +35,13 @@ flowchart LR
 ```text
 .
 ├── data/
+│   ├── capturas/           # Capturas de Langfuse (traza, sesión, dataset y comparación A/B)
 │   ├── db/                 # polizas_clientes.json, siniestros_historico.json, siniestros_nuevos.json, peritacion.json, agendas.json y siniestros_riesgo.json (solo lectura)
 │   └── docs/               # Condiciones generales (auto, hogar, salud), FAQs y documentación de casos de uso
+├── evals/
+│   ├── golden_set_aseguria.json  # Golden set de 12 casos (RAG, MCP, apertura de siniestros y negativos)
+│   ├── subir_dataset.py          # Script para subir el golden set a Langfuse ('aseguria-golden')
+│   └── experimento_ab.py         # Experimento A/B con evaluador determinista, LLM-as-judge y tasa de acierto
 ├── openspec/               # Especificaciones y changes de OpenSpec (config.yaml, specs/, changes/)
 ├── chroma_db/              # Índice vectorial persistente de ChromaDB (generado)
 ├── checkpoints.db          # Memoria conversacional persistente en SQLite (generado)
@@ -86,10 +91,15 @@ flowchart LR
 ### 1. Requisitos previos
 - **Python 3.11+**
 - **Node.js** *(opcional, necesario únicamente para MCP Inspector o la CLI de OpenSpec)*
-- Clave de API de Google Gemini en un fichero `.env` en la raíz del proyecto (puedes partir de la plantilla `.env.example`; opcionalmente se puede sobrescribir el modelo con `GEMINI_MODEL`, por defecto `gemini-3.5-flash-lite`):
+- Clave de API de Google Gemini y credenciales de **Langfuse Cloud** (región EU) en un fichero `.env` en la raíz del proyecto (puedes partir de la plantilla `.env.example`; opcionalmente se puede sobrescribir el modelo con `GEMINI_MODEL`, por defecto `gemini-3.5-flash-lite`):
   ```env
   GEMINI_API_KEY=tu_clave_aqui
   # GEMINI_MODEL=gemini-3.5-flash-lite
+
+  # Observabilidad y evaluación con Langfuse Cloud (EU)
+  LANGFUSE_PUBLIC_KEY=pk-lf-...
+  LANGFUSE_SECRET_KEY=sk-lf-...
+  LANGFUSE_BASE_URL=https://cloud.langfuse.com
   ```
 
 ### 2. Entorno e instalación
@@ -313,3 +323,73 @@ La decisión la toman exclusivamente constantes y lógica fija en Python (`REGLA
 > openspec status --change "add-agente-riesgo"
 > openspec validate --all --strict
 > ```
+
+---
+
+## Evaluación y observabilidad (Langfuse)
+
+El grafo de **AsegurIA** (`src/graph.py`) está instrumentado con el `CallbackHandler` de `langfuse.langchain`, enviando trazas completas de cada invocación (nodos de LangGraph, llamadas a Gemini con tokens y coste, retriever RAG y tool calls MCP) y agrupando los turnos de una misma conversación usando `thread_id` como `langfuse_session_id`.
+
+### Variables de entorno necesarias
+
+Configura las credenciales de tu proyecto en **Langfuse Cloud (región EU)** dentro de `.env` (sin subirlas al repositorio; la plantilla sin claves está en `.env.example`):
+
+| Variable | Descripción | Ejemplo |
+|---|---|---|
+| `GEMINI_API_KEY` | Clave de API de Google Gemini (agente y juez LLM) | `AIza...` |
+| `LANGFUSE_PUBLIC_KEY` | Clave pública del proyecto en Langfuse | `pk-lf-...` |
+| `LANGFUSE_SECRET_KEY` | Clave privada del proyecto en Langfuse | `sk-lf-...` |
+| `LANGFUSE_BASE_URL` | Endpoint de Langfuse Cloud (EU) | `https://cloud.langfuse.com` |
+
+Comprobación rápida de conexión antes de ejecutar:
+```powershell
+.venv\Scripts\python.exe -c "import truststore; truststore.inject_into_ssl(); from dotenv import load_dotenv; load_dotenv(); from langfuse import get_client; print(get_client().auth_check())"
+```
+
+### Cómo subir el dataset y lanzar el experimento A/B
+
+1. **Subir el golden set** (`evals/golden_set_aseguria.json`, 12 casos: 5 de coberturas RAG, 3 de consulta MCP, 2 de apertura de siniestros y 2 negativos/guardrail) al dataset `aseguria-golden` en Langfuse:
+   ```powershell
+   .venv\Scripts\python.exe evals\subir_dataset.py
+   ```
+2. **Levantar el servidor MCP de AsegurIA** en una terminal:
+   ```powershell
+   .venv\Scripts\python.exe src\mcp_server\mcp_server.py
+   ```
+3. **Ejecutar el experimento A/B** en otra terminal (se ejecuta con `max_concurrency=1` y pausa entre casos para respetar la cuota gratuita de Gemini de 15 peticiones/minuto):
+   ```powershell
+   # Ejecutar ambas variantes (A y B)
+   .venv\Scripts\python.exe evals\experimento_ab.py
+
+   # O lanzar una única variante
+   .venv\Scripts\python.exe evals\experimento_ab.py A
+   .venv\Scripts\python.exe evals\experimento_ab.py B
+   ```
+
+### Resultados del experimento A/B
+
+Se comparan dos variantes del prompt de `src/nodes/respuesta.py` manteniendo exactamente las mismas reglas de negocio:
+- **Variante A**: formato fijo estructurado en **Resumen**, **Detalle** y **Siguiente paso**.
+- **Variante B**: respuesta breve y natural en texto corrido, sin apartados.
+
+| Variante | Evaluador determinista (`tool` + `requires_human`) | Evaluador LLM-as-judge (`llm_juez`) | Casos correctos (ambos) | Diferencia vs B |
+|---|:---:|:---:|:---:|:---:|
+| **Variante A** *(elegida)* | **1.00** (12/12) | **0.83** (10/12) | **83.3 %** | **+0.25** (3 mejoras, 0 regresiones) |
+| **Variante B** *(baseline)* | **1.00** (12/12) | **0.58** (7/12) | **58.3 %** | — |
+
+> [!IMPORTANT]
+> **Variante elegida: Variante A.** Ambas variantes cumplen el 100 % en el evaluador determinista, pero la estructura fija (*Resumen / Detalle / Siguiente paso*) evita omisiones de matices, condiciones y siguientes pasos, logrando un **+25 %** de acierto en el juez LLM sin empeorar ningún caso.
+
+### Capturas en Langfuse
+
+#### 1. Traza completa (nodos del grafo, generations con tokens/coste y tool calls MCP)
+![Traza completa de AsegurIA en Langfuse](data/capturas/Captura%20de%20pantalla%202026-12-17%20122023.png)
+
+#### 2. Sesión conversacional agrupada (`thread_id` como `session_id`)
+![Sesión chat-consola-1 con múltiples trazas agrupadas](data/capturas/Captura%20de%20pantalla%202026-12-17%20122247.png)
+
+#### 3. Dataset `aseguria-golden` (12 casos con input, expected output y metadatos)
+![Dataset aseguria-golden en Langfuse](data/capturas/Captura%20de%20pantalla%202026-12-17%20122326.png)
+
+#### 4. Comparación del experimento A/B (`Variante A` vs `Variante B`)
+![Comparación Variante A vs Variante B en Langfuse](data/capturas/Captura%20de%20pantalla%202026-12-17%20122705.png)

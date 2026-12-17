@@ -9,5 +9,38 @@
     "importe_pagado": null,
     "estado": "abierto",
     "fecha_apertura": "2026-12-11"
+  },
+  {
+    "numero_siniestro": "S-2026-0002",
+    "numero_poliza": "P-10087",
+    "producto": "hogar",
+    "fecha": "2026-12-15",
+    "descripcion": "se reventó el calentador y ha inundado la cocina",
+    "importe_estimado": 1200.0,
+    "importe_pagado": null,
+    "estado": "abierto",
+    "fecha_apertura": "2026-12-17"
+  },
+  {
+    "numero_siniestro": "S-2026-0003",
+    "numero_poliza": "P-10023",
+    "producto": "auto",
+    "fecha": "2026-12-14",
+    "descripcion": "luna trasera rota en un aparcamiento",
+    "importe_estimado": 450.0,
+    "importe_pagado": null,
+    "estado": "abierto",
+    "fecha_apertura": "2026-12-17"
+  },
+  {
+    "numero_siniestro": "S-2026-0004",
+    "numero_poliza": "P-10023",
+    "producto": "auto",
+    "fecha": "2026-12-14",
+    "descripcion": "luna trasera rota",
+    "importe_estimado": 450.0,
+    "importe_pagado": null,
+    "estado": "abierto",
+    "fecha_apertura": "2026-12-17"
   }
 ]
