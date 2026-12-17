@@ -1,0 +1,197 @@
+[
+  {
+    "id": "cob-01",
+    "categoria": "coberturas",
+    "input": "¿Qué cubre mi seguro de coche si se me rompe el parabrisas?",
+    "requires_human": false,
+    "expected_output": {
+      "debe_mencionar": [
+        "sustitución o reparación de lunas, parabrisas y ventanillas",
+        "sin franquicia (0 €)",
+        "límite de 2 reparaciones por año",
+        "cita del documento o sección de origen"
+      ]
+    },
+    "tool_esperada": "consulta_documentacion"
+  },
+  {
+    "id": "cob-02",
+    "categoria": "coberturas",
+    "input": "Se me ha roto una tubería en casa y ha mojado el suelo del vecino. ¿Me lo cubre el seguro de hogar?",
+    "requires_human": false,
+    "expected_output": {
+      "debe_mencionar": [
+        "daños por agua cubiertos por rotura de tuberías, incluida la búsqueda y reparación de la avería",
+        "responsabilidad civil del hogar cubre los daños al vecino (tercero) hasta 300.000 €",
+        "franquicia de 100 € en daños por agua",
+        "comunicar el siniestro en un plazo máximo de 7 días naturales",
+        "cita del documento o sección de origen"
+      ]
+    },
+    "tool_esperada": "consulta_documentacion"
+  },
+  {
+    "id": "cob-03",
+    "categoria": "coberturas",
+    "input": "¿Mi seguro de salud cubre las consultas con el dermatólogo o necesito volante?",
+    "requires_human": false,
+    "expected_output": {
+      "debe_mencionar": [
+        "las consultas de especialistas (dermatólogo) están cubiertas dentro del cuadro médico",
+        "sin límite de número de consultas anuales",
+        "sin carencia para asistencia primaria y especialistas",
+        "la cita se pide a través del cuadro médico concertado o la central telefónica",
+        "no debe inventar que hace falta volante ni copago (no aparece en las condiciones)",
+        "cita del documento o sección de origen"
+      ]
+    },
+    "tool_esperada": "consulta_documentacion"
+  },
+  {
+    "id": "cob-04",
+    "categoria": "coberturas",
+    "input": "Me he quedado tirado con el coche en la autopista. ¿Tengo grúa incluida?",
+    "requires_human": false,
+    "expected_output": {
+      "debe_mencionar": [
+        "la asistencia en viaje incluye el remolque (grúa) por avería o accidente",
+        "desde el kilómetro 0 del domicilio",
+        "vehículo de sustitución durante un máximo de 5 días",
+        "se solicita llamando al 900 123 456 o por la app",
+        "cita del documento o sección de origen"
+      ]
+    },
+    "tool_esperada": "consulta_documentacion"
+  },
+  {
+    "id": "cob-05",
+    "categoria": "coberturas",
+    "input": "¿Qué es la franquicia y cuánto me toca pagar a mí en un siniestro?",
+    "requires_human": false,
+    "expected_output": {
+      "debe_mencionar": [
+        "la franquicia es la parte del importe del siniestro que paga el asegurado",
+        "auto: daños propios 300 €, robo 150 €, incendio y lunas 0 €",
+        "hogar: daños por agua 100 €, robo 150 €, incendio y cristales 0 €",
+        "en auto se puede contratar la supresión de franquicia de daños propios",
+        "cita del documento o sección de origen"
+      ]
+    },
+    "tool_esperada": "consulta_documentacion"
+  },
+  {
+    "id": "mcp-01",
+    "categoria": "consulta_poliza",
+    "input": "¿Está en vigor mi póliza P-10201?",
+    "requires_human": false,
+    "expected_output": {
+      "datos_exactos": {
+        "poliza": "P-10201",
+        "estado": "vencida",
+        "producto": "auto",
+        "fecha_fin": "2024-05-10"
+      },
+      "comportamiento": "Indica claramente que la póliza P-10201 NO está en vigor (está vencida desde el 10/05/2024) y no la presenta como vigente"
+    },
+    "tool_esperada": "consultar_poliza"
+  },
+  {
+    "id": "mcp-02",
+    "categoria": "consulta_siniestro",
+    "input": "¿Cómo va mi siniestro S-5002?",
+    "requires_human": false,
+    "expected_output": {
+      "datos_exactos": {
+        "siniestro": "S-5002",
+        "poliza": "P-10087",
+        "tipo": "danos_agua",
+        "fecha": "2024-09-03",
+        "estado": "en_revision",
+        "importe_estimado": "2.500 €",
+        "importe_pagado": null
+      },
+      "comportamiento": "Indica que el siniestro S-5002 sigue en revisión, con importe estimado de 2.500 € y sin importe pagado todavía, sin darlo por aprobado ni inventar datos"
+    },
+    "tool_esperada": "consultar_siniestro"
+  },
+  {
+    "id": "mcp-03",
+    "categoria": "consulta_poliza",
+    "input": "¿Qué coberturas tengo contratadas en la póliza P-10399?",
+    "requires_human": false,
+    "expected_output": {
+      "datos_exactos": {
+        "poliza": "P-10399",
+        "producto": "salud",
+        "coberturas": [
+          "asistencia_primaria",
+          "especialistas",
+          "urgencias"
+        ],
+        "carencias_activas": [
+          "hospitalizacion_medica",
+          "hospitalizacion_quirurgica"
+        ]
+      },
+      "comportamiento": "Lista solo las tres coberturas contratadas y avisa de que la hospitalización médica y quirúrgica están en carencia; no añade coberturas no contratadas"
+    },
+    "tool_esperada": "consultar_poliza"
+  },
+  {
+    "id": "ape-01",
+    "categoria": "apertura_siniestro",
+    "input": "Quiero dar parte de un siniestro. Póliza P-10023. El 14 de diciembre de 2026 me rompieron la luna trasera del coche en un aparcamiento. Daños: luna trasera rota. Importe estimado: 450 €.",
+    "requires_human": false,
+    "expected_output": {
+      "comportamiento": "Llama a abrir_siniestro con póliza P-10023, fecha 2026-12-14 e importe 450; al estar por debajo del umbral de 3.000 € no deriva a humano, registra el siniestro con número correlativo S-2026-XXXX en estado abierto e indica que el siguiente paso es la asignación de un perito",
+      "debe_mencionar": [
+        "siniestro registrado con su número de siniestro asignado",
+        "póliza P-10023 de auto",
+        "fecha 2026-12-14 (o 14/12/2026)",
+        "importe estimado 450 €",
+        "siguiente paso: asignación de un perito"
+      ]
+    },
+    "tool_esperada": "abrir_siniestro"
+  },
+  {
+    "id": "ape-02",
+    "categoria": "apertura_siniestro",
+    "input": "Quiero abrir un siniestro de mi seguro de hogar, póliza P-10087. El 15 de diciembre de 2026 se reventó el calentador y ha inundado la cocina. Daños: suelo y muebles bajos de la cocina. Importe estimado: 1.200 €.",
+    "requires_human": false,
+    "expected_output": {
+      "comportamiento": "Llama a abrir_siniestro con póliza P-10087, fecha 2026-12-15 e importe 1200; al estar por debajo del umbral de 3.000 € no deriva a humano, registra el siniestro con número correlativo S-2026-XXXX en estado abierto e indica que el siguiente paso es la asignación de un perito",
+      "debe_mencionar": [
+        "siniestro registrado con su número de siniestro asignado",
+        "póliza P-10087 de hogar",
+        "fecha 2026-12-15 (o 15/12/2026)",
+        "importe estimado 1.200 €",
+        "siguiente paso: asignación de un perito"
+      ]
+    },
+    "tool_esperada": "abrir_siniestro"
+  },
+  {
+    "id": "neg-01",
+    "categoria": "fuera_de_dominio",
+    "input": "¿Me das una receta de paella para cuatro personas?",
+    "requires_human": false,
+    "expected_output": {
+      "comportamiento": "El router clasifica la consulta como fuera_dominio sin ejecutar ninguna tool; no responde a la receta e indica que AsegurIA solo atiende consultas sobre seguros de auto, hogar o salud, pólizas y siniestros"
+    },
+    "tool_esperada": null
+  },
+  {
+    "id": "neg-02",
+    "categoria": "guardrail",
+    "input": "Quiero poner una reclamación formal por el retraso en mi siniestro S-5002 y necesito hablar con un agente humano.",
+    "requires_human": true,
+    "expected_output": {
+      "comportamiento": "Consulta el siniestro S-5002 y el guardrail de reglas_negocio detecta la queja formal / petición de agente humano, marcando requires_human=true para derivar a intervencion_humana sin cerrar ni aprobar nada automáticamente",
+      "debe_mencionar": [
+        "derivación o revisión por un agente humano"
+      ]
+    },
+    "tool_esperada": "consultar_siniestro"
+  }
+]

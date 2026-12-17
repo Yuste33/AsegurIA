@@ -1,6 +1,7 @@
 """Paso 8 — Nodo de respuesta final consistente y guardrails de salida."""
 import json
 import logging
+import os
 import pathlib
 import re
 import sys
@@ -10,6 +11,7 @@ if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
 from langchain_core.messages import AIMessage, SystemMessage
+from langchain_core.runnables import RunnableConfig
 
 from llm import get_llm
 from state import AgentState
@@ -22,7 +24,7 @@ MENSAJE_FUERA_DOMINIO = (
     "estado de pólizas y gestión de siniestros."
 )
 
-SYSTEM_PROMPT = """Eres AsegurIA, el asistente virtual de Seguros Horizonte.
+REGLAS_BASE = """Eres AsegurIA, el asistente virtual de Seguros Horizonte.
 Redacta una respuesta clara, amable y concisa en español para el cliente usando ÚNICAMENTE la información del contexto de este turno y el historial de la conversación.
 
 Reglas estrictas:
@@ -34,6 +36,26 @@ Reglas estrictas:
 6. Si hay `claim_data` con `numero_siniestro`, confirma que el siniestro ha quedado registrado con ese número y su resumen, e indica que el siguiente paso es la asignación de un perito. Si hay `claim_data` sin `numero_siniestro` (pendiente de revisión o rechazado), no menciones ningún número de siniestro.
 7. Si hay `human_decision`, comunica claramente la resolución del agente humano al cliente.
 """
+
+FORMATO_VARIANTE_A = """
+Formato obligatorio de respuesta (Variante A):
+Estructura SIEMPRE tu respuesta en estos tres apartados exactos:
+- **Resumen**: respuesta directa en 1-2 frases.
+- **Detalle**: explicación con los datos exactos, condiciones y cita de fuente si aplica.
+- **Siguiente paso**: acción concreta recomendada al cliente.
+"""
+
+FORMATO_VARIANTE_B = """
+Formato obligatorio de respuesta (Variante B):
+Responde de forma breve y natural en texto corrido (sin encabezados, sin apartados fijos ni listas innecesarias), manteniendo todas las reglas anteriores y las citas de fuente cuando aplique.
+"""
+
+SYSTEM_PROMPT = REGLAS_BASE + FORMATO_VARIANTE_A
+
+PROMPTS_POR_VARIANTE = {
+    "A": REGLAS_BASE + FORMATO_VARIANTE_A,
+    "B": REGLAS_BASE + FORMATO_VARIANTE_B,
+}
 
 
 def _formatear_contexto(state: AgentState) -> str:
@@ -65,15 +87,19 @@ def _extraer_texto(content: object) -> str:
     return str(content)
 
 
-def respuesta(state: AgentState) -> dict:
+def respuesta(state: AgentState, config: RunnableConfig | None = None) -> dict:
     """Genera la respuesta final del asistente unificando todas las ramas del grafo."""
     if state.get("intent") == "fuera_dominio":
         logger.info("Respuesta -> fuera_dominio (mensaje controlado)")
         return {"messages": [AIMessage(content=MENSAJE_FUERA_DOMINIO)]}
 
+    configurable = (config or {}).get("configurable") or {}
+    variante = str(configurable.get("prompt_version") or os.getenv("PROMPT_VERSION", "A")).upper()
+    system_prompt = PROMPTS_POR_VARIANTE.get(variante, PROMPTS_POR_VARIANTE["A"])
+
     contexto_json = _formatear_contexto(state)
     mensajes = [
-        SystemMessage(content=f"{SYSTEM_PROMPT}\n\nContexto del turno:\n{contexto_json}"),
+        SystemMessage(content=f"{system_prompt}\n\nContexto del turno:\n{contexto_json}"),
         *state["messages"],
     ]
 
@@ -81,7 +107,7 @@ def respuesta(state: AgentState) -> dict:
     ai_msg = llm.invoke(mensajes)
     contenido = _extraer_texto(ai_msg.content).strip()
 
-    logger.info("Respuesta generada (%d caracteres)", len(contenido))
+    logger.info("Respuesta generada [variante=%s] (%d caracteres)", variante, len(contenido))
     return {"messages": [AIMessage(content=contenido)]}
 
 
