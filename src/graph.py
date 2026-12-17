@@ -1,3 +1,4 @@
+import os
 import logging
 import pathlib
 import sqlite3
@@ -10,8 +11,19 @@ from state import AgentState
 from nodes.router import router
 from nodes.guardrails import reglas_negocio, intervencion_humana
 from nodes.respuesta import respuesta, guardrails_salida
+import truststore
+truststore.inject_into_ssl()
+
+from dotenv import load_dotenv
+from langfuse import get_client
+from langfuse.langchain import CallbackHandler
 
 ROOT_DIR = pathlib.Path(__file__).resolve().parents[1]
+load_dotenv(ROOT_DIR / ".env")
+
+langfuse = get_client()
+langfuse_handler = CallbackHandler()
+
 CHECKPOINT_DB = ROOT_DIR / "checkpoints.db"
 
 
@@ -43,7 +55,16 @@ def build_graph(checkpointer=None):
     builder.add_edge("intervencion_humana", "respuesta")
     builder.add_edge("respuesta", "guardrails_salida")
     builder.add_edge("guardrails_salida", END)
-    return builder.compile(checkpointer=checkpointer or create_sqlite_checkpointer())
-
+    compiled = builder.compile(checkpointer=checkpointer or create_sqlite_checkpointer())
+    return compiled.with_config(
+    {
+        "callbacks": [langfuse_handler],
+        "metadata": {
+            "agent_name": "AsegurIA",
+            "prompt_version": "A",
+            "model": os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+        },
+    }
+)
 
 graph = build_graph()
