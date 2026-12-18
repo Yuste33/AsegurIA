@@ -5,19 +5,18 @@ import sys
 SRC_DIR = str(pathlib.Path(__file__).resolve().parent)
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
-from graph import graph, langfuse
 from langgraph.types import Command
 
-from graph import graph
+from graph import graph, langfuse
 
 
 def main() -> None:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
     thread_id = sys.argv[1] if len(sys.argv) > 1 else "chat-consola-1"
     config = {
-    "configurable": {"thread_id": thread_id},
-    "metadata": {"langfuse_session_id": thread_id},
-}
+        "configurable": {"thread_id": thread_id},
+        "metadata": {"langfuse_session_id": thread_id},
+    }
     print("==============================================")
     print("  AsegurIA — Asistente de Seguros Horizonte")
     print(f"  Sesión persistente (thread_id): {thread_id}")

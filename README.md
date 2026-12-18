@@ -269,7 +269,7 @@ Implementación en `src/nodes/guardrails.py` de dos nodos:
 
 ### Paso 8 — Respuesta final, guardrails de salida y chatbot
 Implementación en `src/nodes/respuesta.py` de dos nodos finales:
-- **`respuesta`**: unifica todo el contexto acumulado del turno (`tool_results`, `claim_data`, `missing_fields`, `error`, `human_decision`) para redactar una respuesta coherente al cliente citando las fuentes cuando se usó RAG (o devolviendo un mensaje fijo controlado en `fuera_dominio` sin llamar al LLM).
+- **`respuesta`**: unifica todo el contexto acumulado del turno (`tool_results`, `claim_data`, `missing_fields`, `error`, `human_decision`) para redactar una respuesta coherente al cliente citando las fuentes cuando se usó RAG (o devolviendo un mensaje fijo controlado en `fuera_dominio` sin llamar al LLM). Separa las reglas de negocio comunes (`REGLAS_BASE`) del formato de salida configurable mediante `config["configurable"]["prompt_version"]` o `PROMPT_VERSION`: **Variante A** (por defecto, estructura fija en *Resumen*, *Detalle* y *Siguiente paso*) y **Variante B** (respuesta breve y natural en texto corrido, sin apartados).
 - **`guardrails_salida`**: revisa la respuesta generada antes de entregarla para garantizar el mensaje controlado fuera de dominio, añadir la cita de fuente si el LLM la omitiera tras un RAG y bloquear referencias `P-xxxx`/`S-xxxx` no verificadas.
 
 Además, se creó `src/chat.py`, un bucle interactivo por consola que permite conversar con AsegurIA de forma continua, manteniendo la sesión y gestionando las pausas de revisión humana (`interrupt` / `Command(resume=...)`) hasta que el usuario escribe `salir`.
@@ -368,17 +368,19 @@ Comprobación rápida de conexión antes de ejecutar:
 
 ### Resultados del experimento A/B
 
-Se comparan dos variantes del prompt de `src/nodes/respuesta.py` manteniendo exactamente las mismas reglas de negocio:
+En `src/nodes/respuesta.py` se mantienen intactas las 7 reglas de negocio (`REGLAS_BASE`) y solo se varía el formato de salida, seleccionable por `config["configurable"]["prompt_version"]` (o la variable `PROMPT_VERSION`, por defecto `"A"`):
 - **Variante A**: formato fijo estructurado en **Resumen**, **Detalle** y **Siguiente paso**.
 - **Variante B**: respuesta breve y natural en texto corrido, sin apartados.
 
-| Variante | Evaluador determinista (`tool` + `requires_human`) | Evaluador LLM-as-judge (`llm_juez`) | Casos correctos (ambos) | Diferencia vs B |
-|---|:---:|:---:|:---:|:---:|
-| **Variante A** *(elegida)* | **1.00** (12/12) | **0.83** (10/12) | **83.3 %** | **+0.25** (3 mejoras, 0 regresiones) |
-| **Variante B** *(baseline)* | **1.00** (12/12) | **0.58** (7/12) | **58.3 %** | — |
+La evaluación combina tres capas complementarias: un **evaluador determinista** en código (`tool_esperada` + `requires_human`), un **juez LLM** con Gemini (`temperature=0`, salida estructurada frente a `expected_output`) y **revisión humana** en Langfuse sobre casos marcados como fallo por el juez para distinguir fallos reales del agente de falsos negativos del juez.
+
+| Variante | Evaluador determinista (`tool` + `requires_human`) | Evaluador LLM-as-judge (`llm_juez`) | Casos correctos (ambos) | Latencia media | Coste total (12 casos) |
+|---|:---:|:---:|:---:|:---:|:---:|
+| **Variante A** *(elegida)* | **1.00** (12/12) | **0.83** (10/12) | **83.3 %** | 17.26 s | $0.0293 |
+| **Variante B** *(baseline)* | **1.00** (12/12) | **0.58** (7/12) | **58.3 %** | **12.45 s** | **$0.0147** |
 
 > [!IMPORTANT]
-> **Variante elegida: Variante A.** Ambas variantes cumplen el 100 % en el evaluador determinista, pero la estructura fija (*Resumen / Detalle / Siguiente paso*) evita omisiones de matices, condiciones y siguientes pasos, logrando un **+25 %** de acierto en el juez LLM sin empeorar ningún caso.
+> **Variante elegida: Variante A.** Aunque la Variante B reduce la latencia (~28 %) y el coste (~50 %) al generar respuestas más cortas, la Variante A mantiene el 100 % en el evaluador determinista y logra **+25 puntos porcentuales** en el juez LLM (3 mejoras y 0 regresiones), evitando omitir condiciones, franquicias o siguientes pasos críticos en seguros por un coste adicional mínimo (~$0.0012 por consulta). Por ello queda configurada como variante por defecto en `src/nodes/respuesta.py`.
 
 ### Capturas en Langfuse
 
@@ -393,3 +395,12 @@ Se comparan dos variantes del prompt de `src/nodes/respuesta.py` manteniendo exa
 
 #### 4. Comparación del experimento A/B (`Variante A` vs `Variante B`)
 ![Comparación Variante A vs Variante B en Langfuse](data/capturas/Captura%20de%20pantalla%202026-12-17%20122705.png)
+
+#### 5. Resumen de ejecuciones (latencia media, coste total y tasa determinista)
+![Resumen de ejecuciones del experimento A/B en Langfuse](data/capturas/Captura%20de%20pantalla%202026-12-17%20123807.png)
+
+### Siguientes pasos (fuera de alcance)
+- Instrumentar con tracing los agentes ADK (**Orquestador**, **Perito** y **Riesgo**) usando `GoogleADKInstrumentor` de OpenInference.
+- Activar evaluación online sobre trazas reales en producción.
+- Configurar un panel de alertas de coste, latencia y calidad en Langfuse.
+- Integrar un guardrail en CI (GitHub Actions) que bloquee cambios si cae la puntuación sobre `aseguria-golden`.

@@ -49,8 +49,11 @@ class AsegurIAAgent(BaseAgent):
 
     async def _run_async_impl(self, ctx: InvocationContext) -> AsyncGenerator[Event, None]:
         texto = _extraer_texto(ctx)
-        # La sesión A2A se usa como thread_id para mantener la memoria del SqliteSaver
-        config = {"configurable": {"thread_id": ctx.session.id}}
+        # La sesión A2A se usa como thread_id y session_id de Langfuse
+        config = {
+            "configurable": {"thread_id": ctx.session.id},
+            "metadata": {"langfuse_session_id": ctx.session.id},
+        }
 
         # Si el turno anterior quedó pausado en intervencion_humana, este mensaje es la decisión
         estado = await asyncio.to_thread(graph.get_state, config)

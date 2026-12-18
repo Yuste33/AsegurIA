@@ -1,4 +1,3 @@
-"""Sube el golden set de AsegurIA a Langfuse como el dataset 'aseguria-golden'."""
 import json
 import pathlib
 
