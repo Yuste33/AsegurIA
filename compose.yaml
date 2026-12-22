@@ -33,7 +33,8 @@ services:
     init: true
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8080:8080"   # ADK Web (depuracion)
+      - "127.0.0.1:8090:8090"   # Interfaz de Seguros Horizonte
 
   mcp-aseguria:
     <<: *app
@@ -93,6 +94,25 @@ services:
               "--session_service_uri", "sqlite+aiosqlite:////app/var/adk_sessions.db",
               "--artifact_service_uri", "file:///app/var/artifacts", "src"]
     environment: {<<: *env, HEALTH_PORT: "8080"}
+    volumes:
+      - ./data:/app/data:ro
+      - estado:/app/var
+    healthcheck: *health
+    depends_on:
+      red: {condition: service_started}
+      perito: {condition: service_healthy}
+      aseguria: {condition: service_healthy}
+      riesgo: {condition: service_healthy}
+
+  # Interfaz de Seguros Horizonte (ui/index.html + API de ADK): http://localhost:8090
+  ui:
+    <<: *app
+    command: ["python", "ui/server.py"]
+    environment:
+      <<: *env
+      HEALTH_PORT: "8090"
+      UI_HOST: "0.0.0.0"
+      UI_SESSION_URI: "sqlite+aiosqlite:////app/var/ui_sessions.db"
     volumes:
       - ./data:/app/data:ro
       - estado:/app/var

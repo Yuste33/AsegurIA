@@ -22,6 +22,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY src/ ./src/
+COPY ui/ ./ui/
 
 # Usuario sin privilegios, propietario solo de las carpetas donde se escribe.
 # El enlace guarda checkpoints.db en el volumen /app/var sin tocar el codigo.

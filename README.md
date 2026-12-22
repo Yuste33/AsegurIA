@@ -167,6 +167,12 @@ Con los dos servidores MCP levantados, arranca cada agente A2A en su propia term
 $env:NO_PROXY = "localhost,127.0.0.1"; .venv\Scripts\adk.exe web --port 8080 src
 ```
 
+**Alternativa a ADK Web: interfaz de Seguros Horizonte** (`http://127.0.0.1:8090`)
+```powershell
+.venv\Scripts\python.exe ui\server.py
+```
+`ui/server.py` sirve `ui/index.html` y, en el mismo origen, la API REST de ADK con el Orquestador. Muestra a qué agente se deriva cada consulta, las herramientas que ejecuta, los botones de aprobar/rechazar cuando AsegurIA pide revisión humana, el historial de conversaciones y el estado de los servicios (puertos 8001–8003, 8010 y 8011).
+
 Como alternativa a ADK Web, el Orquestador se puede publicar también como servidor A2A en el puerto 8000:
 ```powershell
 .venv\Scripts\python.exe src\orquestador\orquestador.py
@@ -183,14 +189,14 @@ Como alternativa a ADK Web, el Orquestador se puede publicar también como servi
 > El grafo de AsegurIA no cambia: el adaptador `src/aseguria/aseguria.py` solo recibe el mensaje por A2A, invoca `graph.invoke` usando el `session.id` como `thread_id` y devuelve el último mensaje. Si el grafo se pausa en `intervencion_humana`, responde con `aprobar` o `rechazar` seguido de un comentario para reanudarlo.
 
 ### 6 bis. Ejecutar todo con contenedores (Podman / Docker Compose)
-Alternativa a los pasos 3–6: una sola imagen para todos los servicios, que comparten red como en un pod, por lo que las URLs `127.0.0.1:<puerto>` del código siguen siendo válidas. Solo se publica ADK Web en `http://localhost:8080`.
+Alternativa a los pasos 3–6: una sola imagen para todos los servicios, que comparten red como en un pod, por lo que las URLs `127.0.0.1:<puerto>` del código siguen siendo válidas. Se publican la interfaz de Seguros Horizonte en `http://localhost:8090` y ADK Web (depuración) en `http://localhost:8080`.
 
 Requisitos: `.env` relleno a partir de `.env.example` (formato `CLAVE=valor`, sin `export`) y, si hay proxy corporativo, sus certificados `.crt` (PEM) en `certs/`.
 
 ```powershell
 podman compose build
 podman compose run --rm ingest     # solo la primera vez: crea el índice ChromaDB en el volumen "chroma"
-podman compose up -d               # MCP (8010, 8011), Perito, AsegurIA, Riesgo y ADK Web
+podman compose up -d               # MCP (8010, 8011), Perito, AsegurIA, Riesgo, ADK Web e interfaz
 podman compose ps                  # todos deben aparecer como "healthy"
 podman compose run --rm chat       # opcional: chatbot de consola
 podman compose down                # parar (añade -v para borrar los volúmenes chroma y estado)

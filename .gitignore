@@ -3,3 +3,4 @@
 __pycache__/
 chroma_db/
 checkpoints.db*
+ui_sessions.db*

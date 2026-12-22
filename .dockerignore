@@ -2,6 +2,7 @@
 *
 !requirements.txt
 !src/
+!ui/
 !certs/
 **/.adk/
 **/__pycache__/
