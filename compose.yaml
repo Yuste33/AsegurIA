@@ -1,0 +1,128 @@
+# Todos los contenedores comparten la red de "red", como en un pod.
+# Por eso se ven entre si en 127.0.0.1 con los mismos puertos que en local,
+# y no hay que cambiar las URLs del codigo.
+# Ademas, google-adk 2.16 solo admite agentes A2A por http:// en loopback.
+
+name: aseguria
+
+x-app: &app
+  image: localhost/aseguria-app:dev
+  build: .
+  env_file: .env
+  # Si hay proxy corporativo, define HTTPS_PROXY y HTTP_PROXY en .env
+  environment: &env
+    NO_PROXY: localhost,127.0.0.1
+    no_proxy: localhost,127.0.0.1
+  network_mode: "service:red"
+  restart: unless-stopped
+
+# Comprueba que el puerto HEALTH_PORT acepta conexiones
+x-health: &health
+  test: ["CMD", "python", "-c", "import os,socket; socket.create_connection(('127.0.0.1', int(os.environ['HEALTH_PORT'])), 3).close()"]
+  interval: 10s
+  timeout: 5s
+  retries: 12
+  start_period: 20s
+
+services:
+  # Mantiene viva la red compartida y publica el unico puerto visible
+  red:
+    image: localhost/aseguria-app:dev
+    build: .
+    command: ["sleep", "infinity"]
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  mcp-aseguria:
+    <<: *app
+    command: ["python", "src/mcp_server/mcp_server.py"]
+    environment: {<<: *env, HEALTH_PORT: "8010"}
+    volumes:
+      - ./data:/app/data:ro
+      - chroma:/app/chroma_db
+    healthcheck: *health
+
+  # Escribe peritacion.json
+  mcp-perito:
+    <<: *app
+    command: ["python", "src/mcp_server/mcp_server.py", "perito"]
+    environment: {<<: *env, HEALTH_PORT: "8011"}
+    volumes:
+      - ./data:/app/data
+    healthcheck: *health
+
+  perito:
+    <<: *app
+    command: ["python", "src/perito/perito.py"]
+    environment: {<<: *env, HEALTH_PORT: "8001"}
+    volumes:
+      - ./data:/app/data:ro
+    healthcheck: *health
+    depends_on:
+      red: {condition: service_started}
+      mcp-perito: {condition: service_healthy}
+
+  # Escribe siniestros_nuevos.json y checkpoints.db
+  aseguria:
+    <<: *app
+    command: ["python", "src/aseguria/aseguria.py"]
+    environment: {<<: *env, HEALTH_PORT: "8002"}
+    volumes: &aseguria-vol
+      - ./data:/app/data
+      - estado:/app/var
+    healthcheck: *health
+    depends_on: &aseguria-deps
+      red: {condition: service_started}
+      mcp-aseguria: {condition: service_healthy}
+
+  riesgo:
+    <<: *app
+    command: ["python", "src/riesgo/riesgo.py"]
+    environment: {<<: *env, HEALTH_PORT: "8003"}
+    volumes:
+      - ./data:/app/data:ro
+    healthcheck: *health
+
+  # ADK Web con el Orquestador: http://localhost:8080
+  web:
+    <<: *app
+    # Sesiones y artefactos en el volumen: src/ es de solo lectura para appuser
+    command: ["adk", "web", "--host", "0.0.0.0", "--port", "8080", "--no-reload",
+              "--session_service_uri", "sqlite+aiosqlite:////app/var/adk_sessions.db",
+              "--artifact_service_uri", "file:///app/var/artifacts", "src"]
+    environment: {<<: *env, HEALTH_PORT: "8080"}
+    volumes:
+      - ./data:/app/data:ro
+      - estado:/app/var
+    healthcheck: *health
+    depends_on:
+      red: {condition: service_started}
+      perito: {condition: service_healthy}
+      aseguria: {condition: service_healthy}
+      riesgo: {condition: service_healthy}
+
+  # --- Bajo demanda: podman compose run --rm ingest | chat ---
+  ingest:
+    <<: *app
+    profiles: ["tools"]
+    restart: "no"
+    command: ["python", "src/ingest.py"]
+    volumes:
+      - ./data:/app/data:ro
+      - chroma:/app/chroma_db
+
+  chat:
+    <<: *app
+    profiles: ["tools"]
+    restart: "no"
+    command: ["python", "src/chat.py"]
+    stdin_open: true
+    tty: true
+    volumes: *aseguria-vol
+    depends_on: *aseguria-deps
+
+volumes:
+  chroma:
+  estado:

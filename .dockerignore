@@ -1,0 +1,9 @@
+# Se excluye todo y se permite solo lo necesario
+*
+!requirements.txt
+!src/
+!certs/
+**/.adk/
+**/__pycache__/
+**/*.pyc
+**/.env

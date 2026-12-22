@@ -182,6 +182,22 @@ Como alternativa a ADK Web, el Orquestador se puede publicar también como servi
 > [!NOTE]
 > El grafo de AsegurIA no cambia: el adaptador `src/aseguria/aseguria.py` solo recibe el mensaje por A2A, invoca `graph.invoke` usando el `session.id` como `thread_id` y devuelve el último mensaje. Si el grafo se pausa en `intervencion_humana`, responde con `aprobar` o `rechazar` seguido de un comentario para reanudarlo.
 
+### 6 bis. Ejecutar todo con contenedores (Podman / Docker Compose)
+Alternativa a los pasos 3–6: una sola imagen para todos los servicios, que comparten red como en un pod, por lo que las URLs `127.0.0.1:<puerto>` del código siguen siendo válidas. Solo se publica ADK Web en `http://localhost:8080`.
+
+Requisitos: `.env` relleno a partir de `.env.example` (formato `CLAVE=valor`, sin `export`) y, si hay proxy corporativo, sus certificados `.crt` (PEM) en `certs/`.
+
+```powershell
+podman compose build
+podman compose run --rm ingest     # solo la primera vez: crea el índice ChromaDB en el volumen "chroma"
+podman compose up -d               # MCP (8010, 8011), Perito, AsegurIA, Riesgo y ADK Web
+podman compose ps                  # todos deben aparecer como "healthy"
+podman compose run --rm chat       # opcional: chatbot de consola
+podman compose down                # parar (añade -v para borrar los volúmenes chroma y estado)
+```
+
+Los JSON de `data/db` se montan desde el host; `checkpoints.db`, las sesiones y los artefactos de ADK Web se guardan en el volumen `estado`.
+
 ### 7. Ejecutar los tests
 ```powershell
 # Tests del Agente de Riesgo (independientes; no requieren servidores MCP)
